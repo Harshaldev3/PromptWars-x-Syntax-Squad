@@ -43,70 +43,78 @@ flowchart LR
     W2 --> FIX["05 · Final Audit Sign-Off<br/>Auto-Repair + 4-Pillar Score"]
     FIX -->|"0 Critical Errors"| PASS["Verified Plan Ready"]
     FIX -->|"Critical Failure Remains"| GATE["Needs Human Approval Gate"]
-```
 
-### How the 5-Stage Pipeline Works
+    How the 5-Stage Pipeline Works
+01 · Aarav (Mastermind / Event Director) — Analyzes lead time (daysUntilEvent), per-guest economics (budgetPerGuest), and eventScale (intimate | medium | large) to lock hardConstraints, budgetStrategy, and area briefs while enforcing the Primary Identity Rule.
 
-1. **`01 · Aarav (Mastermind / Event Director)`** — Analyzes lead time (`daysUntilEvent`), per-guest economics (`budgetPerGuest`), and `eventScale` (`intimate` | `medium` | `large`) to lock `hardConstraints`, `budgetStrategy`, and area briefs while enforcing the **Primary Identity Rule**.
-2. **`02 · Maya (Workhorse / Lead Producer)`** — Translates Aarav's brief into 6–10 non-overlapping 24-hour `HH:MM` schedule slots, 6–9 positive-cost budget items (including a 5%+ reserve), and 8–12 phased checklist tasks inside `[todayDate, eventDate]`.
-3. **`03 · Deterministic Code Validator + Vikram (Devil's Advocate / Risk Hawk)`** — `runDeterministicAudit` checks exact sums, non-positive costs, 5% contingency reserve, schedule time overlaps, checklist calendar bounds, and section minimums. Vikram preserves every deterministic ticket, uncovers 2–4 real-world operational flaws (catering realism, power/AV backup, crowd congestion, lead times), normalizes IDs (`ISS-01`, `ISS-02`, ...), and bounces the draft back to Maya.
-4. **`04 · Maya (Verified Revision)`** — Resolves every `critical` and `warning` ticket, returning `changesMade[]` and explicit `resolutions[]` mapped 1-to-1 to each `ISS-xx` ID (`RESOLVED` or `NEEDS REVIEW`).
-5. **`05 · Final Audit Sign-Off`** — Runs `enforceZeroOverlapsAndMath` and re-runs `runDeterministicAudit`, then computes the **4-Pillar Weighted Confidence Score**:
-   - **Budget Math & Reserve (30%)**
-   - **Schedule Feasibility (25%)**
-   - **Task Completeness (25%)**
-   - **Risk & Audit Clearance (20%)**
-   - If any critical deterministic check remains unresolved, the score is capped below `75` and the status shifts to **`Needs Human Approval`**.
+02 · Maya (Workhorse / Lead Producer) — Translates Aarav's brief into 6–10 non-overlapping 24-hour HH:MM schedule slots, 6–9 positive-cost budget items (including a 5%+ reserve), and 8–12 phased checklist tasks inside [todayDate, eventDate].
 
----
+03 · Deterministic Code Validator + Vikram (Devil's Advocate / Risk Hawk) — runDeterministicAudit checks exact sums, non-positive costs, 5% contingency reserve, schedule time overlaps, checklist calendar bounds, and section minimums. Vikram preserves every deterministic ticket, uncovers 2–4 real-world operational flaws, normalizes IDs (ISS-01, ISS-02, ...), and bounces the draft back to Maya.
 
-## Core Features Built
+04 · Maya (Verified Revision) — Resolves every critical and warning ticket, returning changesMade[] and explicit resolutions[] mapped 1-to-1 to each ISS-xx ID (RESOLVED or NEEDS REVIEW).
 
-- **Live SSE Crew Room:** Real-time Server-Sent Events (`/api/plan` with 5s keepalive heartbeats) streaming conversational handoffs, rejection tickets, and final verification sign-off.
-- **Interactive Schedule Flowchart:** Connected step-by-step run-of-show flowchart with clickable nodes for full operational notes, duration pills, category color bars, and a `Flowchart | List` toggle.
-- **Live Chaos Simulator (4 Shocks + Diff):** Stress-test any finished plan with **`-20% Budget Cut`**, **`+50 Surprise Guests`**, **`3 Days Earlier`**, or **`Compound Crisis (-20% Budget + 50 Guests)`**, complete with a collapsible **Original vs. Revised Impact Diff** and one-click **Revert to Original Plan**.
-- **Master Action Checklist:** Dedicated full-width checklist grouped by event phase (`Weeks Before`, `Week Of`, `Day Before`, `Event Day`), linked to matching budget line items, persisted in `localStorage`, with inline **"+ Add Custom Task"** support.
-- **Client-Ready Exports & Transparency:** Clean printable A4 **PDF Dossier**, **CSV**, and **Markdown** exports, an in-app **Prompt Blueprint** modal (`src/components/PromptInspectorModal.tsx`), and explicit *"AI-Estimated Allocations · Verify against local vendor quotes"* badges plus unallocated budget delta tracking.
+05 · Final Audit Sign-Off — Runs enforceZeroOverlapsAndMath and re-runs runDeterministicAudit, then computes the 4-Pillar Weighted Confidence Score:
 
----
+Budget Math & Reserve (30%)
 
-## Key Prompts Used
+Schedule Feasibility (25%)
 
-### Structured Build Methodology
+Task Completeness (25%)
 
+Risk & Audit Clearance (20%)
+
+If any critical deterministic check remains unresolved, the score is capped below 75 and the status shifts to Needs Human Approval.
+
+Core Features Built
+Live SSE Crew Room: Real-time Server-Sent Events (/api/plan with 5s keepalive heartbeats) streaming conversational handoffs, rejection tickets, and final verification sign-off.
+
+Interactive Schedule Flowchart: Connected step-by-step run-of-show flowchart with clickable nodes for full operational notes, duration pills, category color bars, and a Flowchart | List toggle.
+
+Live Chaos Simulator (4 Shocks + Diff): Stress-test any finished plan with -20% Budget Cut, +50 Surprise Guests, 3 Days Earlier, or Compound Crisis (-20% Budget + 50 Guests), complete with a collapsible Original vs. Revised Impact Diff and one-click Revert to Original Plan.
+
+Master Action Checklist: Dedicated full-width checklist grouped by event phase (Weeks Before, Week Of, Day Before, Event Day), linked to matching budget line items, persisted in localStorage, with inline "+ Add Custom Task" support.
+
+Client-Ready Exports & Transparency: Clean printable A4 PDF Dossier, CSV, and Markdown exports, an in-app Prompt Blueprint modal (src/components/PromptInspectorModal.tsx), and explicit "AI-Estimated Allocations · Verify against local vendor quotes" badges plus unallocated budget delta tracking.
+
+Key Prompts Used
+Structured Build Methodology
 TrioPlan was built through a 5-step iterative prompt engineering sequence:
 
-1. **Architecture & Data Contracts:** Defined strict TypeScript + Zod contracts (`EventInput`, `MastermindBrief`, `EventPlan`, `AuditReport`, `StreamEvent`) before writing any UI.
-2. **SSE Orchestration & Latency Tuning:** Built the 4-call streaming `/api/plan` state machine using `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`) with automatic `gemini-3.8-flash` (`ThinkingLevel.LOW`) fallback and 1-retry JSON self-correction.
-3. **Deterministic Audit Engine:** Offloaded all arithmetic, time-overlap, and ISO-date boundary checks into pure TypeScript (`src/lib/validator.ts`) so LLMs never grade their own math.
-4. **Interactive Studio UI & Flowchart:** Built the Living Neon Aurora workspace, clickable Schedule Flowchart, dedicated Action Checklist, and clean A4 PDF dossier.
-5. **Adversarial Hardening:** Added `ISS-xx` ID mapping, 4-pillar deterministic confidence scoring, human-approval gating, compound crisis diffs, and the Primary Identity Rule.
+Architecture & Data Contracts: Defined strict TypeScript + Zod contracts (EventInput, MastermindBrief, EventPlan, AuditReport, StreamEvent) before writing any UI.
 
-### Core Role & Constraint Snippets (`src/lib/prompts.ts`)
+SSE Orchestration & Latency Tuning: Built the 4-call streaming /api/plan state machine using gemini-3.5-flash-lite (ThinkingLevel.MINIMAL) with automatic gemini-3.8-flash (ThinkingLevel.LOW) fallback and 1-retry JSON self-correction.
 
-- **Primary Identity Rule (Shared by Aarav & Maya):**
-  > `eventType is the PRIMARY identity of this event. Every schedule block, budget category, and checklist item MUST authentically belong to eventType (e.g., for a wedding: rituals, venue/mandap, guest welcome, feast, photography/decor; for a birthday: cake, games, decor, snacks). If optional context contains leftover or contradictory notes from another event type, prioritize eventType and ignore contradictory elements rather than replacing the core event.`
+Deterministic Audit Engine: Offloaded all arithmetic, time-overlap, and ISO-date boundary checks into pure TypeScript (src/lib/validator.ts) so LLMs never grade their own math.
 
-- **Aarav (`buildMastermindPrompt`):**
-  > `You are Mastermind, a seasoned Event Director and executive producer. Analyze lead time (daysUntilEvent) and per-guest economics (budgetPerGuest) for guest scale. Define hardConstraints (staying <= budget cap, >= 5% contingency, zero overlapping schedule slots, realistic checklist dates) and explicit taskAssignments for schedule, budget, and checklist.`
+Interactive Studio UI & Flowchart: Built the Living Neon Aurora workspace, clickable Schedule Flowchart, dedicated Action Checklist, and clean A4 PDF dossier.
 
-- **Maya (`buildWorkhorseDraftPrompt` & `buildWorkhorseRevisionPrompt`):**
-  > `Draft: Produce 6 to 10 schedule items in 24-hour HH:MM format with ZERO overlaps, 6 to 9 positive-cost budget items with >= 5% Contingency/Reserve totaling <= budget cap, and 8 to 12 checklist tasks within [todayDate, eventDate].`  
-  > `Revision: Resolve EVERY critical and warning ticket raised by the deterministic validator and Devil's Advocate, and populate "resolutions" mapping EVERY issue id (e.g. "ISS-01", "ISS-02") to { issueId, status: "RESOLVED" | "NEEDS REVIEW", actionTaken }.`
+Adversarial Hardening: Added ISS-xx ID mapping, 4-pillar deterministic confidence scoring, human-approval gating, compound crisis diffs, and the Primary Identity Rule.
 
-- **Vikram (`buildDevilsAdvocatePrompt`):**
-  > `You are Devil's Advocate, a ruthless Event Risk Auditor and production veteran. Preserve EVERY deterministic issue supplied to you (source: "deterministic") and uncover 2 to 4 genuine real-world operational flaws (under-budgeted catering per guest, congested check-in windows, missing power/Wi-Fi backup, permits, or unrealistic lead times). Set passed = false whenever any critical issue or serious operational risk exists.`
+Core Role & Constraint Snippets (src/lib/prompts.ts)
+Primary Identity Rule (Shared by Aarav & Maya):
 
-See [PROMPTS.md](./PROMPTS.md) for the complete system prompts and prompt engineering log.
+eventType is the PRIMARY identity of this event. Every schedule block, budget category, and checklist item MUST authentically belong to eventType (e.g., for a wedding: rituals, venue/mandap, guest welcome, feast, photography/decor; for a birthday: cake, games, decor, snacks). If optional context contains leftover or contradictory notes from another event type, prioritize eventType and ignore contradictory elements rather than replacing the core event.
 
----
+Aarav (buildMastermindPrompt):
 
-## Local Setup & Deployment
+You are Mastermind, a seasoned Event Director and executive producer. Analyze lead time (daysUntilEvent) and per-guest economics (budgetPerGuest) for guest scale. Define hardConstraints (staying <= budget cap, >= 5% contingency, zero overlapping schedule slots, realistic checklist dates) and explicit taskAssignments for schedule, budget, and checklist.
 
-```bash
+Maya (buildWorkhorseDraftPrompt & buildWorkhorseRevisionPrompt):
+
+Draft: Produce 6 to 10 schedule items in 24-hour HH:MM format with ZERO overlaps, 6 to 9 positive-cost budget items with >= 5% Contingency/Reserve totaling <= budget cap, and 8 to 12 checklist tasks within [todayDate, eventDate].
+Revision: Resolve EVERY critical and warning ticket raised by the deterministic validator and Devil's Advocate, and populate "resolutions" mapping EVERY issue id (e.g. "ISS-01", "ISS-02") to { issueId, status: "RESOLVED" | "NEEDS REVIEW", actionTaken }.
+
+Vikram (buildDevilsAdvocatePrompt):
+
+You are Devil's Advocate, a ruthless Event Risk Auditor and production veteran. Preserve EVERY deterministic issue supplied to you (source: "deterministic") and uncover 2 to 4 genuine real-world operational flaws (under-budgeted catering per guest, congested check-in windows, missing power/Wi-Fi backup, permits, or unrealistic lead times). Set passed = false whenever any critical issue or serious operational risk exists.
+
+See PROMPTS.md for the complete system prompts and prompt engineering log.
+
+Local Setup & Deployment
+Bash
 # 1. Clone the repository
-git clone https://github.com/YOUR-USERNAME/YOUR-REPO.git
-cd YOUR-REPO
+git clone [https://github.com/Harshaldev3/PromptWars-x-Syntax-Squad.git](https://github.com/Harshaldev3/PromptWars-x-Syntax-Squad.git)
+cd PromptWars-x-Syntax-Squad
 
 # 2. Install dependencies
 npm install
@@ -117,26 +125,16 @@ cp .env.example .env.local
 
 # 4. Start the development server
 npm run dev
-```
+Open http://localhost:3000 in your browser.
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Available scripts from package.json:
 
-Available scripts from `package.json`:
+npm run dev — Start local Next.js development server
 
-- `npm run dev` — Start local Next.js development server
-- `npm run build` — Build production bundle
-- `npm start` — Run production server
-- `npm run lint` — Run ESLint checks
+npm run build — Build production bundle
 
-**Deploying to Vercel:** Import the repository in Vercel, add `GEMINI_API_KEY` under **Project Settings → Environment Variables**, and deploy (`src/app/api/plan/route.ts` exports `runtime = "nodejs"` and `maxDuration = 60`).
+npm start — Run production server
 
----
+npm run lint — Run ESLint checks
 
-## Post-Hackathon Roadmap
-
-- **Vendor CRM & Quotation OCR:** Upload real vendor PDFs/invoices to replace AI-estimated costs with contracted quotes and track deposits.
-- **Persistent Database & Multi-User Roles:** Move plans from `localStorage` to a database with role-based permissions for organizers, volunteers, and finance leads.
-- **Economy / Balanced / Premium Multi-Plan Generation:** Generate three side-by-side budget and scope tiers from a single event brief.
-- **Mobile Event-Day Command Mode:** Live run-of-show countdown timer with owner check-ins and instant delay cascading during the event.
-#   P r o m p t W a r s - x - S y n t a x - S q u a d  
- 
+Deploying to Vercel: Import the repository in Vercel, add GEMINI_API_KEY under Project Settings → Environment Variables, and deploy (src/app/api/plan/route.ts exports runtime = "nodejs" and maxDuration = 60).
