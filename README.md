@@ -43,8 +43,10 @@ flowchart LR
     W2 --> FIX["05 · Final Audit Sign-Off<br/>Auto-Repair + 4-Pillar Score"]
     FIX -->|"0 Critical Errors"| PASS["Verified Plan Ready"]
     FIX -->|"Critical Failure Remains"| GATE["Needs Human Approval Gate"]
+```
+### How the 5-Stage Pipeline Works
 
-    How the 5-Stage Pipeline Works
+
 01 · Aarav (Mastermind / Event Director) — Analyzes lead time (daysUntilEvent), per-guest economics (budgetPerGuest), and eventScale (intimate | medium | large) to lock hardConstraints, budgetStrategy, and area briefs while enforcing the Primary Identity Rule.
 
 02 · Maya (Workhorse / Lead Producer) — Translates Aarav's brief into 6–10 non-overlapping 24-hour HH:MM schedule slots, 6–9 positive-cost budget items (including a 5%+ reserve), and 8–12 phased checklist tasks inside [todayDate, eventDate].
