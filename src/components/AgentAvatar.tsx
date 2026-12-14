@@ -27,7 +27,7 @@ export const AGENT_PERSONAS: Record<
     role: "Event Director",
     quote:
       "I size up the crowd and lock the budget rules before anyone spends a rupee.",
-    portraitUrl: "https://randomuser.me/api/portraits/men/32.jpg",
+    portraitUrl: "/avatars/aarav.svg",
     accentHex: "#22D3EE",
     badgeClass: "text-[#22D3EE] bg-cyan-400/12 border-cyan-400/35",
     gradientClass: "from-cyan-500 to-violet-600",
@@ -39,7 +39,7 @@ export const AGENT_PERSONAS: Record<
     role: "Lead Producer",
     quote:
       "I map the whole run-of-show, vendor math, and tasks—and patch every flaw fast.",
-    portraitUrl: "https://randomuser.me/api/portraits/women/44.jpg",
+    portraitUrl: "/avatars/maya.svg",
     accentHex: "#34D399",
     badgeClass: "text-[#34D399] bg-emerald-400/12 border-emerald-400/35",
     gradientClass: "from-emerald-400 to-cyan-500",
@@ -51,7 +51,7 @@ export const AGENT_PERSONAS: Record<
     role: "Risk Hawk",
     quote:
       "I assume catering is underpriced and slots will collide—so I break the draft first.",
-    portraitUrl: "https://randomuser.me/api/portraits/men/75.jpg",
+    portraitUrl: "/avatars/vikram.svg",
     accentHex: "#FB7185",
     badgeClass: "text-[#FB7185] bg-rose-500/15 border-rose-400/40",
     gradientClass: "from-rose-500 to-pink-600",

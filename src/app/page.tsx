@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  FileDown,
   FileText,
   RotateCcw,
 } from "lucide-react";
@@ -44,16 +45,20 @@ import {
 import type {
   AuditIssue,
   AuditReport,
+  BeforeAfterDiffItem,
+  BudgetParitySummary,
   ChecklistItem,
-  CrisisPayload,
+  EngineMode,
   EventInput,
   EventPlan,
   MastermindBrief,
   StreamEvent,
   StreamStage,
 } from "@/lib/types";
+import { verifyExactBudgetParity } from "@/lib/validator";
 
-type RevisionData = Extract<
+type VerifiedPayload = Extract<StreamEvent, { type: "verified" }>["data"];
+type RevisionPayload = Extract<
   StreamEvent,
   { type: "workhorse_revision" }
 >["data"];
@@ -64,7 +69,8 @@ interface PlanSnapshot {
   input: EventInput;
   draft: EventPlan | null;
   auditReport: AuditReport | null;
-  revision: RevisionData;
+  revision: RevisionPayload;
+  verifiedData: VerifiedPayload | null;
 }
 
 function getClientTodayISO(): string {
@@ -119,9 +125,13 @@ const getServerMounted = () => false;
 const DEFAULT_INPUT: EventInput = {
   eventType: JUDGE_PRESETS[0].eventType,
   date: "",
+  startTime: JUDGE_PRESETS[0].startTime,
+  durationHours: JUDGE_PRESETS[0].durationHours,
+  venueSetting: JUDGE_PRESETS[0].venueSetting,
   budget: JUDGE_PRESETS[0].budget,
   currency: JUDGE_PRESETS[0].currency,
   guests: JUDGE_PRESETS[0].guests,
+  constraints: [...JUDGE_PRESETS[0].constraints],
   context: JUDGE_PRESETS[0].context,
 };
 
@@ -156,10 +166,12 @@ export default function TrioPlanWorkspacePage() {
   const [shakeActive, setShakeActive] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
 
+  const [engineMode, setEngineMode] = useState<EngineMode | null>(null);
   const [brief, setBrief] = useState<MastermindBrief | null>(null);
   const [draft, setDraft] = useState<EventPlan | null>(null);
   const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
-  const [revision, setRevision] = useState<RevisionData | null>(null);
+  const [revision, setRevision] = useState<RevisionPayload | null>(null);
+  const [verifiedData, setVerifiedData] = useState<VerifiedPayload | null>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("schedule");
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
@@ -190,15 +202,33 @@ export default function TrioPlanWorkspacePage() {
     [formState, todayIso]
   );
 
+  const activePlan = verifiedData?.plan ?? revision?.plan ?? null;
+  const activeChangesMade =
+    verifiedData?.changesMade ?? revision?.changesMade ?? [];
+  const activeResolutions =
+    verifiedData?.resolutions ?? revision?.resolutions;
+  const activeBeforeAfterDiff =
+    verifiedData?.beforeAfterDiff ?? revision?.beforeAfterDiff;
+  const activeFinalAudit =
+    verifiedData?.finalAudit ?? revision?.finalAudit ?? null;
+
+  const computedParity = useMemo<BudgetParitySummary | undefined>(() => {
+    if (verifiedData?.budgetParity) return verifiedData.budgetParity;
+    if (activePlan && activeInput) {
+      return verifyExactBudgetParity(activeInput, activePlan.budget);
+    }
+    return undefined;
+  }, [verifiedData, activePlan, activeInput]);
+
   const checklistStorageKey = useMemo(() => {
-    if (!revision || !activeInput) return null;
-    return makeChecklistStorageKey(revision.plan.title, activeInput.date);
-  }, [revision, activeInput]);
+    if (!activePlan || !activeInput) return null;
+    return makeChecklistStorageKey(activePlan.title, activeInput.date);
+  }, [activePlan, activeInput]);
 
   const customTasksStorageKey = useMemo(() => {
-    if (!revision || !activeInput) return null;
-    return makeCustomTasksStorageKey(revision.plan.title, activeInput.date);
-  }, [revision, activeInput]);
+    if (!activePlan || !activeInput) return null;
+    return makeCustomTasksStorageKey(activePlan.title, activeInput.date);
+  }, [activePlan, activeInput]);
 
   useLayoutEffect(() => {
     const activeEl = tabRefs.current[activeTab];
@@ -206,7 +236,7 @@ export default function TrioPlanWorkspacePage() {
     if (!activeEl || !indicatorEl) return;
     indicatorEl.style.transform = `translateX(${activeEl.offsetLeft}px)`;
     indicatorEl.style.width = `${activeEl.offsetWidth}px`;
-  }, [activeTab, revision, previousPlanSnapshot]);
+  }, [activeTab, activePlan, previousPlanSnapshot]);
 
   const toggleChecklistItem = (id: string) => {
     setCheckedIds((prev) => {
@@ -296,11 +326,13 @@ export default function TrioPlanWorkspacePage() {
     setCrisisLabel("");
     setLastShockTitle("");
     setPreviousPlanSnapshot(null);
+    setEngineMode(null);
     setElapsedMs(0);
     setBrief(null);
     setDraft(null);
     setAuditReport(null);
     setRevision(null);
+    setVerifiedData(null);
     setCheckedIds({});
     setCustomTasks([]);
     setActiveInput(null);
@@ -309,7 +341,6 @@ export default function TrioPlanWorkspacePage() {
   };
 
   async function executeStream(
-    body: { mode: "plan"; input: EventInput } | { mode: "crisis"; crisis: CrisisPayload },
     targetInput: EventInput,
     crisisFlag: boolean,
     shockKind: ShockKind | null,
@@ -328,11 +359,18 @@ export default function TrioPlanWorkspacePage() {
     setActiveInput(targetInput);
     setBriefExpanded(false);
     setElapsedMs(0);
+    setEngineMode(null);
 
     if (crisisFlag) {
-      setStage("devils_advocate");
-      setStatusMessage("Vikram is auditing collateral damage...");
+      setStage("mastermind");
+      setStatusMessage(
+        "Crisis shock injected—re-running 3-agent streaming debate..."
+      );
+      setBrief(null);
+      setDraft(null);
       setAuditReport(null);
+      setRevision(null);
+      setVerifiedData(null);
       setShakeActive(true);
       setTimeout(() => setShakeActive(false), 320);
     } else {
@@ -344,6 +382,7 @@ export default function TrioPlanWorkspacePage() {
       setDraft(null);
       setAuditReport(null);
       setRevision(null);
+      setVerifiedData(null);
       setCustomTasks([]);
       setActiveTab("schedule");
     }
@@ -357,7 +396,7 @@ export default function TrioPlanWorkspacePage() {
       const response = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ mode: "plan", input: targetInput }),
         signal: controller.signal,
       });
 
@@ -393,11 +432,15 @@ export default function TrioPlanWorkspacePage() {
           case "workhorse_draft":
             setDraft(event.data);
             break;
-          case "devils_advocate":
+          case "advocate_audit":
             setAuditReport(event.data);
             break;
-          case "workhorse_revision": {
+          case "workhorse_revision":
             setRevision(event.data);
+            break;
+          case "verified": {
+            setVerifiedData(event.data);
+            setEngineMode(event.engineMode);
             setDiffExpanded(true);
             setCheckedIds(
               readStoredJson<Record<string, boolean>>(
@@ -414,6 +457,9 @@ export default function TrioPlanWorkspacePage() {
                 []
               )
             );
+            if (crisisFlag) {
+              setActiveTab("audit");
+            }
             break;
           }
           case "error":
@@ -487,7 +533,7 @@ export default function TrioPlanWorkspacePage() {
       context: input.context?.trim() || undefined,
     };
     setFormState(cleanInput);
-    void executeStream({ mode: "plan", input: cleanInput }, cleanInput, false, null);
+    void executeStream(cleanInput, false, null);
   };
 
   const handleSelectPreset = (preset: JudgePreset) => {
@@ -495,86 +541,89 @@ export default function TrioPlanWorkspacePage() {
     const nextInput: EventInput = {
       eventType: preset.eventType,
       date: addDaysISO(baseToday, preset.daysAhead),
+      startTime: preset.startTime,
+      durationHours: preset.durationHours,
+      venueSetting: preset.venueSetting,
       budget: preset.budget,
       currency: preset.currency,
       guests: preset.guests,
+      constraints: [...preset.constraints],
       context: preset.context,
     };
     setFormState(nextInput);
     setIsPresetContext(true);
-    void executeStream({ mode: "plan", input: nextInput }, nextInput, false, null);
+    void executeStream(nextInput, false, null);
   };
 
   const handleTriggerCrisis = (shockKind: ShockKind) => {
     if (!revision || !activeInput) return;
 
-    // Preserve pre-crisis original baseline snapshot on first shock
     if (!previousPlanSnapshot) {
       setPreviousPlanSnapshot({
         input: activeInput,
         draft,
         auditReport,
         revision,
+        verifiedData,
       });
     }
 
-    const baseToday = todayIso || getClientTodayISO();
     let updatedInput: EventInput = { ...activeInput };
-    let crisisType: CrisisPayload["crisisType"] = "custom";
-    let description = "";
     let headline = "";
     let shockTitle = "";
 
     if (shockKind === "budget_cut") {
-      crisisType = "budget_cut";
       const reduced = Math.max(1000, Math.round(activeInput.budget * 0.8));
-      updatedInput = { ...activeInput, budget: reduced };
-      description = `Funding cut reduced budget by 20% to ${formatCurrency(reduced, activeInput.currency)}.`;
-      headline = `-20% BUDGET SHOCK (${formatCurrency(reduced, activeInput.currency)})`;
+      updatedInput = {
+        ...activeInput,
+        budget: reduced,
+        constraints: activeInput.constraints.includes("tight_budget")
+          ? activeInput.constraints
+          : [...activeInput.constraints, "tight_budget"],
+      };
+      headline = `-20% BUDGET CUT (${formatCurrency(reduced, activeInput.currency)})`;
       shockTitle = "-20% Budget Cut";
     } else if (shockKind === "guest_surge") {
-      crisisType = "guest_surge";
-      const surged = activeInput.guests + 50;
+      const surged = Math.max(
+        activeInput.guests + 10,
+        Math.round(activeInput.guests * 1.5)
+      );
       updatedInput = { ...activeInput, guests: surged };
-      description = `Registrations surged by +50 extra guests (new headcount: ${surged}).`;
-      headline = `+50 GUEST SURGE (${surged} GUESTS)`;
-      shockTitle = "+50 Surprise Guests";
-    } else if (shockKind === "timeline_compress") {
-      crisisType = "timeline_compress";
-      const shifted = addDaysISO(activeInput.date, -3);
-      const clampedDate = shifted < baseToday ? baseToday : shifted;
-      updatedInput = { ...activeInput, date: clampedDate };
-      description = `Venue shift moved the event earlier to ${clampedDate} (compressed prep timeline).`;
-      headline = `TIMELINE COMPRESSED TO ${clampedDate}`;
-      shockTitle = "3 Days Earlier";
+      headline = `+50% GUEST SURGE (${surged} GUESTS)`;
+      shockTitle = "+50% Guest Surge";
+    } else if (shockKind === "switch_outdoor") {
+      updatedInput = {
+        ...activeInput,
+        venueSetting: "Outdoor",
+        context: [
+          activeInput.context,
+          "CRISIS: Relocated to Outdoor venue; requires rain shelter backup & >=10% contingency.",
+        ]
+          .filter(Boolean)
+          .join(" | "),
+      };
+      headline = "SWITCHED TO OUTDOOR VENUE (WEATHER & 10% RESERVE)";
+      shockTitle = "Switch to Outdoor";
     } else {
-      crisisType = "custom";
-      const reduced = Math.max(1000, Math.round(activeInput.budget * 0.8));
-      const surged = activeInput.guests + 50;
-      updatedInput = { ...activeInput, budget: reduced, guests: surged };
-      description = `Compound crisis: funding cut by 20% to ${formatCurrency(reduced, activeInput.currency)} AND registrations surged by +50 guests to ${surged} total guests simultaneously.`;
-      headline = `COMPOUND CRISIS (${formatCurrency(reduced, activeInput.currency)} · ${surged} GUESTS)`;
-      shockTitle = "Compound Crisis (-20% Budget + 50 Guests)";
+      updatedInput = {
+        ...activeInput,
+        constraints: activeInput.constraints.includes("av_heavy")
+          ? activeInput.constraints
+          : [...activeInput.constraints, "av_heavy"],
+        context: [
+          activeInput.context,
+          "CRISIS: AV / Power failure risk — require UPS/generator backup, soundcheck & acoustic fallback.",
+        ]
+          .filter(Boolean)
+          .join(" | "),
+      };
+      headline = "AV / POWER FAILURE SIMULATION (REDUNDANCY LOCKED)";
+      shockTitle = "AV / Power Failure";
     }
 
     setLastShockTitle(shockTitle);
     setFormState(updatedInput);
-    setDraft(revision.plan);
-
-    const crisisPayload: CrisisPayload = {
-      crisisType,
-      description,
-      updatedInput,
-      currentPlan: revision.plan,
-    };
-
-    void executeStream(
-      { mode: "crisis", crisis: crisisPayload },
-      updatedInput,
-      true,
-      shockKind,
-      headline
-    );
+    void executeStream(updatedInput, true, shockKind, headline);
   };
 
   const handleRevertToOriginal = () => {
@@ -585,17 +634,18 @@ export default function TrioPlanWorkspacePage() {
     setDraft(previousPlanSnapshot.draft);
     setAuditReport(previousPlanSnapshot.auditReport);
     setRevision(previousPlanSnapshot.revision);
+    setVerifiedData(previousPlanSnapshot.verifiedData);
     setPreviousPlanSnapshot(null);
     setIsCrisisMode(false);
     setLastShockTitle("");
-    setStage("complete");
+    setStage("verified");
   };
 
   const handleCopyMarkdown = async () => {
-    if (!revision || !activeInput) return;
+    if (!activePlan || !activeInput) return;
     const planWithCustom: EventPlan = {
-      ...revision.plan,
-      checklist: [...revision.plan.checklist, ...customTasks],
+      ...activePlan,
+      checklist: [...activePlan.checklist, ...customTasks],
     };
     const md = planToMarkdown(planWithCustom, activeInput, auditReport);
     try {
@@ -605,32 +655,46 @@ export default function TrioPlanWorkspacePage() {
     } catch {
       downloadFile(
         md,
-        `${slugifyFilename(revision.plan.title)}.md`,
+        `${slugifyFilename(activePlan.title)}.md`,
         "text/markdown;charset=utf-8"
       );
     }
   };
 
-  const handleDownloadCSV = () => {
-    if (!revision) return;
+  const handleDownloadMarkdown = () => {
+    if (!activePlan || !activeInput) return;
     const planWithCustom: EventPlan = {
-      ...revision.plan,
-      checklist: [...revision.plan.checklist, ...customTasks],
+      ...activePlan,
+      checklist: [...activePlan.checklist, ...customTasks],
+    };
+    const md = planToMarkdown(planWithCustom, activeInput, auditReport);
+    downloadFile(
+      md,
+      `${slugifyFilename(activePlan.title)}.md`,
+      "text/markdown;charset=utf-8"
+    );
+  };
+
+  const handleDownloadCSV = () => {
+    if (!activePlan) return;
+    const planWithCustom: EventPlan = {
+      ...activePlan,
+      checklist: [...activePlan.checklist, ...customTasks],
     };
     const csv = planToCSV(planWithCustom);
     downloadFile(
       csv,
-      `${slugifyFilename(revision.plan.title)}.csv`,
+      `${slugifyFilename(activePlan.title)}.csv`,
       "text/csv;charset=utf-8"
     );
   };
 
-  const handleExportDossierPDF = () => {
-    if (!revision || !activeInput) return;
+  const handlePrintOrSavePDF = () => {
+    if (!activePlan || !activeInput) return;
     exportPlanDossierPDF({
       plan: {
-        ...revision.plan,
-        checklist: [...revision.plan.checklist, ...customTasks],
+        ...activePlan,
+        checklist: [...activePlan.checklist, ...customTasks],
       },
       input: activeInput,
       checkedIds,
@@ -644,9 +708,9 @@ export default function TrioPlanWorkspacePage() {
     }
   };
 
-  // Compute Category Deltas for Crisis Impact Diff
+  // Compute Category Deltas & Before/After Impact Cards for Crisis Diff
   const crisisCategoryDeltas = useMemo(() => {
-    if (!previousPlanSnapshot || !revision || !activeInput) return [];
+    if (!previousPlanSnapshot || !activePlan || !activeInput) return [];
     const oldMap = new Map<string, number>();
     for (const item of previousPlanSnapshot.revision.plan.budget) {
       oldMap.set(
@@ -655,15 +719,13 @@ export default function TrioPlanWorkspacePage() {
       );
     }
     const newMap = new Map<string, number>();
-    for (const item of revision.plan.budget) {
+    for (const item of activePlan.budget) {
       newMap.set(
         item.category,
         (newMap.get(item.category) ?? 0) + item.estimatedCost
       );
     }
-    const allCats = Array.from(
-      new Set([...oldMap.keys(), ...newMap.keys()])
-    );
+    const allCats = Array.from(new Set([...oldMap.keys(), ...newMap.keys()]));
     return allCats
       .map((cat) => {
         const prevAmt = oldMap.get(cat) ?? 0;
@@ -676,12 +738,49 @@ export default function TrioPlanWorkspacePage() {
         };
       })
       .filter((d) => d.delta !== 0);
-  }, [previousPlanSnapshot, revision, activeInput]);
+  }, [previousPlanSnapshot, activePlan, activeInput]);
+
+  const crisisDiffCards = useMemo<BeforeAfterDiffItem[]>(() => {
+    if (!previousPlanSnapshot || !activePlan || !activeInput) return [];
+    const prev = previousPlanSnapshot;
+    const prevPerGuest =
+      prev.revision.plan.totalBudgetAllocated / Math.max(prev.input.guests, 1);
+    const nextPerGuest =
+      activePlan.totalBudgetAllocated / Math.max(activeInput.guests, 1);
+
+    return [
+      {
+        metric: "Budget Cap",
+        draftValue: formatCurrency(
+          prev.revision.plan.totalBudgetAllocated,
+          prev.input.currency
+        ),
+        finalValue: formatCurrency(
+          activePlan.totalBudgetAllocated,
+          activeInput.currency
+        ),
+      },
+      {
+        metric: "Per-Guest Economics",
+        draftValue: `${formatCurrency(prevPerGuest, prev.input.currency)}/guest`,
+        finalValue: `${formatCurrency(nextPerGuest, activeInput.currency)}/guest`,
+      },
+      {
+        metric: "Venue & Headcount",
+        draftValue: `${prev.input.venueSetting} · ${prev.input.guests} guests`,
+        finalValue: `${activeInput.venueSetting} · ${activeInput.guests} guests`,
+      },
+      {
+        metric: "Plan Footprint",
+        draftValue: `${prev.revision.plan.schedule.length} slots · ${prev.revision.plan.checklist.length} tasks`,
+        finalValue: `${activePlan.schedule.length} slots · ${activePlan.checklist.length} tasks`,
+      },
+    ];
+  }, [previousPlanSnapshot, activePlan, activeInput]);
 
   const combinedChecklist = useMemo(
-    () =>
-      revision ? [...revision.plan.checklist, ...customTasks] : customTasks,
-    [revision, customTasks]
+    () => (activePlan ? [...activePlan.checklist, ...customTasks] : customTasks),
+    [activePlan, customTasks]
   );
 
   const checklistDoneCount = combinedChecklist.filter((item) =>
@@ -695,8 +794,8 @@ export default function TrioPlanWorkspacePage() {
     {
       id: "audit",
       label: `Redline Audit (${
-        revision?.resolutions
-          ? revision.resolutions.filter((r) => r.status === "RESOLVED").length
+        activeResolutions
+          ? activeResolutions.filter((r) => r.status === "RESOLVED").length
           : auditReport?.issues.length ?? 0
       } Resolved)`,
     },
@@ -716,21 +815,21 @@ export default function TrioPlanWorkspacePage() {
   };
 
   const remainingDetIssues: AuditIssue[] =
-    revision?.finalAudit.remainingDeterministicIssues ?? [];
+    activeFinalAudit?.remainingDeterministicIssues ?? [];
 
   const isStudioActive = Boolean(
-    isStreaming || brief || draft || auditReport || revision || errorMessage
+    isStreaming || brief || draft || auditReport || activePlan || errorMessage
   );
   const isBriefCollapsed = !briefExpanded && isStudioActive;
   const isVerified = Boolean(
-    revision?.finalAudit.passed && remainingDetIssues.length === 0
+    activeFinalAudit?.passed && remainingDetIssues.length === 0
   );
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[#070816] overflow-x-hidden">
       {/* Moving Ambient Neon Aurora Background */}
       <div
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden no-print"
         aria-hidden="true"
       >
         <div className="tp-aurora-blob-1 absolute -top-32 -left-24 w-[540px] h-[540px] rounded-full bg-[#00E5FF]/15 blur-[130px]" />
@@ -746,6 +845,7 @@ export default function TrioPlanWorkspacePage() {
           elapsedMs={elapsedMs}
           hasPlan={isStudioActive}
           isVerified={isVerified}
+          engineMode={engineMode}
           onReset={handleReset}
           onOpenPromptBlueprint={() => setPromptModalOpen(true)}
         />
@@ -760,20 +860,22 @@ export default function TrioPlanWorkspacePage() {
             shakeActive ? "tp-tension-shake" : ""
           }`}
         >
-          <CommandPanel
-            formState={effectiveFormState}
-            activeInput={activeInput}
-            todayIso={todayIso}
-            isStreaming={isStreaming}
-            isCollapsed={isBriefCollapsed}
-            isPresetContext={isPresetContext}
-            elapsedMs={elapsedMs}
-            onChange={handleFormChange}
-            onSubmit={handleDeployPlan}
-            onSelectPreset={handleSelectPreset}
-            onToggleCollapse={() => setBriefExpanded((prev) => !prev)}
-            onCancel={cancelInFlight}
-          />
+          <div className="no-print">
+            <CommandPanel
+              formState={effectiveFormState}
+              activeInput={activeInput}
+              todayIso={todayIso}
+              isStreaming={isStreaming}
+              isCollapsed={isBriefCollapsed}
+              isPresetContext={isPresetContext}
+              elapsedMs={elapsedMs}
+              onChange={handleFormChange}
+              onSubmit={handleDeployPlan}
+              onSelectPreset={handleSelectPreset}
+              onToggleCollapse={() => setBriefExpanded((prev) => !prev)}
+              onCancel={cancelInFlight}
+            />
+          </div>
 
           {errorMessage && (
             <div
@@ -798,18 +900,17 @@ export default function TrioPlanWorkspacePage() {
                 aria-hidden="true"
               />
               <div className="text-[15px] font-mono font-bold tracking-wide">
-                CRISIS WAVE ACTIVE: {crisisLabel} — VIKRAM AUDITING COLLATERAL
-                DAMAGE...
+                CRISIS WAVE ACTIVE: {crisisLabel} — CREW RE-RUNNING 3-AGENT DEBATE...
               </div>
             </div>
           )}
 
-          {/* FULL-WIDTH TOP SECTION: Event Plan Header + 3-Card Summary Row */}
-          {revision && activeInput && (
+          {/* FULL-WIDTH TOP SECTION: Event Plan Header + 3-Card KPI Row */}
+          {activePlan && activeFinalAudit && activeInput && (
             <div className="space-y-6">
               <section className="tp-glass rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 relative overflow-hidden">
                 <div
-                  className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#00E5FF] via-[#8B5CF6] to-[#FF2E93]"
+                  className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#00E5FF] via-[#8B5CF6] to-[#FF2E93] no-print"
                   aria-hidden="true"
                 />
                 <div className="max-w-4xl space-y-2.5">
@@ -822,9 +923,22 @@ export default function TrioPlanWorkspacePage() {
                       }`}
                     >
                       {isVerified
-                        ? `Verified · ${revision.finalAudit.finalScore}/100`
+                        ? `Verified · ${activeFinalAudit.finalScore}/100`
                         : `Needs Human Approval · ${remainingDetIssues.length} Flag(s)`}
                     </span>
+                    {engineMode && (
+                      <span
+                        className={`text-xs font-mono font-bold uppercase px-2.5 py-0.5 rounded border ${
+                          engineMode === "live-gemini"
+                            ? "bg-cyan-400/12 text-[#22D3EE] border-cyan-400/35"
+                            : "bg-amber-400/15 text-amber-200 border-amber-400/40"
+                        }`}
+                      >
+                        {engineMode === "live-gemini"
+                          ? "Live Gemini AI"
+                          : "Demo Fallback Engine"}
+                      </span>
+                    )}
                     {isCrisisMode && (
                       <span className="text-xs font-mono font-bold uppercase px-2.5 py-0.5 rounded bg-rose-500/15 text-[#FB7185] border border-rose-400/40">
                         Crisis-Rebalanced
@@ -833,14 +947,14 @@ export default function TrioPlanWorkspacePage() {
                   </div>
 
                   <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
-                    {revision.plan.title}
+                    {activePlan.title}
                   </h1>
                   <p className="text-base text-[#CBD5E1] leading-relaxed">
-                    {revision.plan.summary}
+                    {activePlan.summary}
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0 no-print">
                   <button
                     type="button"
                     onClick={handleCopyMarkdown}
@@ -859,6 +973,15 @@ export default function TrioPlanWorkspacePage() {
 
                   <button
                     type="button"
+                    onClick={handleDownloadMarkdown}
+                    className="tp-press inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[14px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE] cursor-pointer"
+                  >
+                    <FileDown className="w-4 h-4" aria-hidden="true" />
+                    <span>Download .md</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleDownloadCSV}
                     className="tp-press inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 hover:border-cyan-400/40 text-[14px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22D3EE] cursor-pointer"
                   >
@@ -868,56 +991,60 @@ export default function TrioPlanWorkspacePage() {
 
                   <button
                     type="button"
-                    onClick={handleExportDossierPDF}
+                    onClick={handlePrintOrSavePDF}
                     className="tp-press inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-gradient-to-r from-[#00E5FF] to-[#34D399] hover:brightness-110 text-[14px] font-extrabold text-[#070816] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 cursor-pointer"
                   >
                     <FileText className="w-4 h-4" aria-hidden="true" />
-                    <span>Export PDF</span>
+                    <span>Print / Save PDF</span>
                   </button>
                 </div>
               </section>
 
               <KpiBar
                 input={activeInput}
-                plan={revision.plan}
+                plan={activePlan}
                 auditReport={auditReport}
-                changesCount={revision.changesMade.length}
-                resolutions={revision.resolutions}
-                finalAudit={revision.finalAudit}
+                changesCount={activeChangesMade.length}
+                resolutions={activeResolutions}
+                budgetParity={computedParity}
+                finalAudit={activeFinalAudit}
                 onInspectAudit={() => setActiveTab("audit")}
               />
             </div>
           )}
 
+          {/* ONE-CLICK CRISIS BAR DIRECTLY ABOVE DELIVERABLES */}
+          {activePlan && activeInput && (
+            <CrisisBar
+              input={activeInput}
+              disabled={isStreaming}
+              activeCrisis={activeCrisis}
+              onTriggerCrisis={handleTriggerCrisis}
+            />
+          )}
+
           {/* 2-COLUMN STUDIO SPLIT */}
           {isStudioActive && (
             <div className="grid grid-cols-1 xl:grid-cols-[380px_1fr] gap-8 items-start">
-              <aside className="xl:sticky xl:top-20 space-y-6">
+              <aside className="xl:sticky xl:top-20 space-y-6 no-print">
                 <WarRoomStrip
                   currentStage={stage}
+                  statusMessage={statusMessage}
                   isCrisisMode={isCrisisMode}
+                  engineMode={engineMode}
                   brief={brief}
                   draft={draft}
                   auditReport={auditReport}
-                  changesCount={revision?.changesMade.length ?? 0}
-                  finalBudgetAllocated={revision?.plan.totalBudgetAllocated}
+                  changesCount={activeChangesMade.length}
+                  beforeAfterDiff={activeBeforeAfterDiff}
+                  finalBudgetAllocated={activePlan?.totalBudgetAllocated}
                   currency={activeInput?.currency ?? formState.currency}
-                  finalAudit={revision?.finalAudit ?? null}
+                  finalAudit={activeFinalAudit}
                 />
-
-                {revision && activeInput && (
-                  <CrisisBar
-                    input={activeInput}
-                    todayIso={todayIso}
-                    disabled={isStreaming}
-                    activeCrisis={activeCrisis}
-                    onTriggerCrisis={handleTriggerCrisis}
-                  />
-                )}
               </aside>
 
               <div className="min-w-0 space-y-6">
-                {isStreaming && !revision && (
+                {isStreaming && !activePlan && (
                   <section
                     className="space-y-5"
                     aria-label="Building Audited Event Plan"
@@ -949,141 +1076,97 @@ export default function TrioPlanWorkspacePage() {
                 )}
 
                 {/* Collapsible Crisis Impact Diff: Original vs. Revised */}
-                {revision && activeInput && previousPlanSnapshot && !isStreaming && (
-                  <section
-                    className="tp-glass rounded-2xl border border-rose-400/45 overflow-hidden"
-                    aria-label="Crisis Impact Diff"
-                  >
-                    <div className="px-5 py-4 bg-rose-500/12 border-b border-rose-400/30 flex flex-wrap items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setDiffExpanded((prev) => !prev)}
-                        aria-expanded={diffExpanded}
-                        className="inline-flex items-center gap-2 text-left text-base font-bold text-white cursor-pointer"
-                      >
-                        {diffExpanded ? (
-                          <ChevronDown className="w-4 h-4 text-[#FB7185]" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4 text-[#FB7185]" />
-                        )}
-                        <span>
-                          Crisis Impact Diff — Original vs. Revised (
-                          {lastShockTitle})
-                        </span>
-                      </button>
+                {activePlan &&
+                  activeInput &&
+                  previousPlanSnapshot &&
+                  !isStreaming && (
+                    <section
+                      className="tp-glass rounded-2xl border border-rose-400/45 overflow-hidden"
+                      aria-label="Crisis Impact Diff"
+                    >
+                      <div className="px-5 py-4 bg-rose-500/12 border-b border-rose-400/30 flex flex-wrap items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setDiffExpanded((prev) => !prev)}
+                          aria-expanded={diffExpanded}
+                          className="inline-flex items-center gap-2 text-left text-base font-bold text-white cursor-pointer"
+                        >
+                          {diffExpanded ? (
+                            <ChevronDown className="w-4 h-4 text-[#FB7185]" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4 text-[#FB7185]" />
+                          )}
+                          <span>
+                            Crisis Impact Diff — Original vs. Revised (
+                            {lastShockTitle})
+                          </span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={handleRevertToOriginal}
-                        className="tp-press inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-[13px] font-semibold text-white cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Revert to Original Plan</span>
-                      </button>
-                    </div>
-
-                    {diffExpanded && (
-                      <div className="p-5 space-y-4">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div className="tp-glass-nested rounded-xl p-3.5">
-                            <div className="text-[13px] text-[#CBD5E1]">
-                              Total Budget
-                            </div>
-                            <div className="mt-1 font-mono tabular-nums text-[15px] font-bold text-white">
-                              {formatCurrency(
-                                previousPlanSnapshot.revision.plan
-                                  .totalBudgetAllocated,
-                                previousPlanSnapshot.input.currency
-                              )}{" "}
-                              →{" "}
-                              <span className="text-[#FB7185]">
-                                {formatCurrency(
-                                  revision.plan.totalBudgetAllocated,
-                                  activeInput.currency
-                                )}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="tp-glass-nested rounded-xl p-3.5">
-                            <div className="text-[13px] text-[#CBD5E1]">
-                              Per-Guest Cost
-                            </div>
-                            <div className="mt-1 font-mono tabular-nums text-[15px] font-bold text-white">
-                              {formatCurrency(
-                                previousPlanSnapshot.revision.plan
-                                  .totalBudgetAllocated /
-                                  Math.max(
-                                    previousPlanSnapshot.input.guests,
-                                    1
-                                  ),
-                                previousPlanSnapshot.input.currency
-                              )}{" "}
-                              →{" "}
-                              <span className="text-[#22D3EE]">
-                                {formatCurrency(
-                                  revision.plan.totalBudgetAllocated /
-                                    Math.max(activeInput.guests, 1),
-                                  activeInput.currency
-                                )}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="tp-glass-nested rounded-xl p-3.5">
-                            <div className="text-[13px] text-[#CBD5E1]">
-                              Scope &amp; Timeline
-                            </div>
-                            <div className="mt-1 font-mono tabular-nums text-[15px] font-bold text-white">
-                              {previousPlanSnapshot.input.guests} →{" "}
-                              {activeInput.guests} guests ·{" "}
-                              {previousPlanSnapshot.input.date} →{" "}
-                              {activeInput.date}
-                            </div>
-                          </div>
-                        </div>
-
-                        {crisisCategoryDeltas.length > 0 && (
-                          <div className="space-y-2">
-                            <div className="text-xs font-mono font-bold uppercase tracking-wider text-[#CBD5E1]">
-                              Rebalanced Categories (
-                              {
-                                previousPlanSnapshot.revision.plan.schedule
-                                  .length
-                              }
-                              →{revision.plan.schedule.length} schedule blocks ·{" "}
-                              {
-                                previousPlanSnapshot.revision.plan.checklist
-                                  .length
-                              }
-                              →{revision.plan.checklist.length} tasks)
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {crisisCategoryDeltas.map((d) => (
-                                <span
-                                  key={d.category}
-                                  className={`text-[13px] font-mono font-semibold px-3 py-1 rounded-lg border ${
-                                    d.delta < 0
-                                      ? "bg-rose-500/12 text-[#FB7185] border-rose-400/35"
-                                      : "bg-emerald-400/12 text-[#34D399] border-emerald-400/35"
-                                  }`}
-                                >
-                                  {d.category}:{" "}
-                                  {d.delta > 0 ? "+" : ""}
-                                  {formatCurrency(d.delta, activeInput.currency)}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={handleRevertToOriginal}
+                          className="tp-press inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-[13px] font-semibold text-white cursor-pointer no-print"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Revert to Original Plan</span>
+                        </button>
                       </div>
-                    )}
-                  </section>
-                )}
 
-                {revision && activeInput && (
+                      {diffExpanded && (
+                        <div className="p-5 space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            {crisisDiffCards.map((card) => (
+                              <div
+                                key={card.metric}
+                                className="tp-glass-nested rounded-xl p-3.5 space-y-1"
+                              >
+                                <div className="text-[13px] text-[#CBD5E1]">
+                                  {card.metric}
+                                </div>
+                                <div className="font-mono tabular-nums text-[13px] text-[#FB7185] line-through">
+                                  {card.draftValue}
+                                </div>
+                                <div className="font-mono tabular-nums text-[14px] font-bold text-[#34D399]">
+                                  → {card.finalValue}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {crisisCategoryDeltas.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="text-xs font-mono font-bold uppercase tracking-wider text-[#CBD5E1]">
+                                Rebalanced Categories
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {crisisCategoryDeltas.map((d) => (
+                                  <span
+                                    key={d.category}
+                                    className={`text-[13px] font-mono font-semibold px-3 py-1 rounded-lg border ${
+                                      d.delta < 0
+                                        ? "bg-rose-500/12 text-[#FB7185] border-rose-400/35"
+                                        : "bg-emerald-400/12 text-[#34D399] border-emerald-400/35"
+                                    }`}
+                                  >
+                                    {d.category}:{" "}
+                                    {d.delta > 0 ? "+" : ""}
+                                    {formatCurrency(
+                                      d.delta,
+                                      activeInput.currency
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
+
+                {activePlan && activeFinalAudit && activeInput && (
                   <section className="tp-glass rounded-2xl overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 bg-white/5 px-5 sm:px-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 bg-white/5 px-5 sm:px-6 no-print">
                       <div
                         role="tablist"
                         aria-label="Event Plan Sections"
@@ -1135,17 +1218,16 @@ export default function TrioPlanWorkspacePage() {
                     <div role="tabpanel" className="p-6">
                       {activeTab === "schedule" && (
                         <ScheduleTab
-                          schedule={revision.plan.schedule}
+                          schedule={activePlan.schedule}
                           remainingDeterministicIssues={remainingDetIssues}
                         />
                       )}
                       {activeTab === "budget" && (
                         <BudgetTab
                           input={activeInput}
-                          budget={revision.plan.budget}
-                          totalBudgetAllocated={
-                            revision.plan.totalBudgetAllocated
-                          }
+                          budget={activePlan.budget}
+                          totalBudgetAllocated={activePlan.totalBudgetAllocated}
+                          budgetParity={computedParity}
                           remainingDeterministicIssues={remainingDetIssues}
                         />
                       )}
@@ -1153,11 +1235,16 @@ export default function TrioPlanWorkspacePage() {
                         <AuditDiffTab
                           input={activeInput}
                           draft={draft}
-                          finalPlan={revision.plan}
+                          finalPlan={activePlan}
                           auditReport={auditReport}
-                          changesMade={revision.changesMade}
-                          resolutions={revision.resolutions}
-                          finalAudit={revision.finalAudit}
+                          changesMade={activeChangesMade}
+                          resolutions={activeResolutions}
+                          beforeAfterDiff={activeBeforeAfterDiff}
+                          crisisDiff={
+                            previousPlanSnapshot ? crisisDiffCards : undefined
+                          }
+                          crisisTitle={lastShockTitle}
+                          finalAudit={activeFinalAudit}
                         />
                       )}
                     </div>
@@ -1168,11 +1255,11 @@ export default function TrioPlanWorkspacePage() {
           )}
 
           {/* DEDICATED FULL-WIDTH MASTER ACTION CHECKLIST SECTION */}
-          {revision && activeInput && (
+          {activePlan && activeInput && (
             <ChecklistTab
-              checklist={revision.plan.checklist}
+              checklist={activePlan.checklist}
               customTasks={customTasks}
-              budget={revision.plan.budget}
+              budget={activePlan.budget}
               currency={activeInput.currency}
               defaultDueDate={activeInput.date}
               checkedIds={checkedIds}

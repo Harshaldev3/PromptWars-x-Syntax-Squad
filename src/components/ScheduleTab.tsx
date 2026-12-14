@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { computeSlotDurationMinutes } from "@/lib/export";
 import type { AuditIssue, ScheduleItem } from "@/lib/types";
+import { formatDisplayTime12h } from "@/lib/validator";
 
 interface ScheduleTabProps {
   schedule: ScheduleItem[];
@@ -27,6 +28,8 @@ const CATEGORY_META: Record<
   ScheduleItem["category"],
   {
     label: string;
+    roleGroup: "OPS / PREP" | "ACTIVE PROGRAM";
+    isSupportSlot: boolean;
     accentHex: string;
     accentBorder: string;
     badgeClass: string;
@@ -35,6 +38,8 @@ const CATEGORY_META: Record<
 > = {
   setup: {
     label: "SETUP",
+    roleGroup: "OPS / PREP",
+    isSupportSlot: true,
     accentHex: "#22D3EE",
     accentBorder: "border-l-[#22D3EE]",
     badgeClass: "bg-cyan-400/12 text-[#22D3EE] border-cyan-400/35",
@@ -42,20 +47,26 @@ const CATEGORY_META: Record<
   },
   main: {
     label: "MAIN",
+    roleGroup: "ACTIVE PROGRAM",
+    isSupportSlot: false,
     accentHex: "#34D399",
     accentBorder: "border-l-[#34D399]",
-    badgeClass: "bg-emerald-400/12 text-[#34D399] border-emerald-400/35",
+    badgeClass: "bg-emerald-400/15 text-[#34D399] border-emerald-400/40",
     Icon: Flag,
   },
   break: {
-    label: "BREAK",
+    label: "MEAL / BREAK",
+    roleGroup: "ACTIVE PROGRAM",
+    isSupportSlot: false,
     accentHex: "#FBBF24",
     accentBorder: "border-l-amber-400",
-    badgeClass: "bg-amber-400/12 text-amber-300 border-amber-400/35",
+    badgeClass: "bg-amber-400/15 text-amber-300 border-amber-400/40",
     Icon: Coffee,
   },
   buffer: {
     label: "BUFFER",
+    roleGroup: "OPS / PREP",
+    isSupportSlot: true,
     accentHex: "#A78BFA",
     accentBorder: "border-l-violet-400",
     badgeClass: "bg-violet-400/12 text-violet-300 border-violet-400/35",
@@ -63,6 +74,8 @@ const CATEGORY_META: Record<
   },
   teardown: {
     label: "TEARDOWN",
+    roleGroup: "OPS / PREP",
+    isSupportSlot: true,
     accentHex: "#FB7185",
     accentBorder: "border-l-[#FB7185]",
     badgeClass: "bg-rose-500/15 text-[#FB7185] border-rose-400/40",
@@ -86,21 +99,26 @@ export function ScheduleTab({
 
   return (
     <div className="space-y-5">
-      {/* Controls & Verification Pill */}
+      {/* Controls, Visual Legend & Verification Pill */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-[15px] text-[#CBD5E1]">
-          <Clock className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
-          <span className="font-mono tabular-nums font-bold text-white">
-            {schedule.length}
+        <div className="flex flex-wrap items-center gap-3 text-[15px] text-[#CBD5E1]">
+          <span className="inline-flex items-center gap-2">
+            <Clock className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
+            <span className="font-mono tabular-nums font-bold text-white">
+              {schedule.length}
+            </span>
+            <span>5-min snapped slots</span>
           </span>
-          <span>
-            {viewMode === "flowchart"
-              ? "Click any node to inspect operational notes & illuminate flow"
-              : "Run-of-show blocks in 24-hour sequence"}
+          <span className="hidden sm:inline text-white/20">|</span>
+          <span className="inline-flex items-center gap-2 text-xs font-mono">
+            <span className="inline-block w-3 h-3 rounded-sm bg-emerald-400/30 border border-emerald-400" />
+            <span>Active Program</span>
+            <span className="inline-block w-3 h-3 rounded-sm bg-violet-400/20 border border-dashed border-violet-400 ml-1" />
+            <span>Setup / Buffer / Teardown</span>
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 no-print">
           <div
             className="inline-flex p-1 rounded-lg bg-[#070816]/75 border border-white/15"
             role="group"
@@ -146,7 +164,7 @@ export function ScheduleTab({
             )}
             <span>
               {zeroOverlaps
-                ? "0 Overlaps Verified"
+                ? "0 Overlaps · 5m Grid"
                 : `${scheduleIssues.length} Schedule Flag(s)`}
             </span>
           </span>
@@ -177,10 +195,16 @@ export function ScheduleTab({
                     setSelectedId((prev) => (prev === slot.id ? null : slot.id))
                   }
                   aria-expanded={isSelected}
-                  className={`tp-press tp-glass-nested w-full text-left rounded-2xl p-4 sm:p-5 border transition-all cursor-pointer relative overflow-hidden ${
+                  className={`tp-press w-full text-left rounded-2xl p-4 sm:p-5 border transition-all cursor-pointer relative overflow-hidden ${
+                    meta.isSupportSlot
+                      ? "bg-[#0D1024]/65 border-dashed"
+                      : "tp-glass-nested border-solid"
+                  } ${
                     isSelected
                       ? "border-[#22D3EE] bg-[#161B38]/90 shadow-[0_0_26px_rgba(34,211,238,0.22)]"
-                      : "border-white/15 hover:-translate-y-0.5 hover:border-cyan-400/45"
+                      : meta.isSupportSlot
+                      ? "border-white/25 hover:-translate-y-0.5 hover:border-violet-400/50"
+                      : "border-emerald-400/25 hover:-translate-y-0.5 hover:border-cyan-400/50"
                   }`}
                 >
                   {/* Glowing Gradient Top Edge */}
@@ -206,8 +230,9 @@ export function ScheduleTab({
                     </div>
 
                     <div className="flex items-center gap-2 font-mono tabular-nums">
-                      <span className="text-[15px] font-bold text-white">
-                        {slot.startTime} – {slot.endTime}
+                      <span className="text-[14px] font-bold text-white">
+                        {formatDisplayTime12h(slot.startTime)} –{" "}
+                        {formatDisplayTime12h(slot.endTime)}
                       </span>
                       <span className="text-[13px] font-semibold px-2 py-0.5 rounded bg-[#070816]/80 border border-white/15 text-[#22D3EE]">
                         {mins !== null ? `${mins}m` : "—"}
@@ -235,10 +260,8 @@ export function ScheduleTab({
                   )}
                 </button>
 
-                {/* Outgoing Animated Neon Flow Connectors */}
                 {hasNext && (
                   <>
-                    {/* Desktop Horizontal Connector from Left -> Right column */}
                     {isLeftCol && (
                       <div
                         className="hidden md:flex items-center justify-center absolute -right-8 top-1/2 -translate-y-1/2 w-8 pointer-events-none"
@@ -263,7 +286,6 @@ export function ScheduleTab({
                       </div>
                     )}
 
-                    {/* Vertical Connector on Mobile (and Right-Col Step-Down on Desktop) */}
                     <div
                       className={`flex items-center justify-center pt-2 ${
                         isLeftCol ? "md:hidden" : "md:flex"
@@ -306,14 +328,19 @@ export function ScheduleTab({
               <div
                 key={slot.id}
                 style={{ "--row-index": idx } as React.CSSProperties}
-                className={`tp-stagger-row tp-glass-nested border-l-4 ${meta.accentBorder} rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-start gap-4 hover:border-cyan-400/40 transition-colors`}
+                className={`tp-stagger-row border-l-4 ${meta.accentBorder} rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-start gap-4 transition-colors ${
+                  meta.isSupportSlot
+                    ? "bg-[#0D1024]/65 border border-dashed border-white/20"
+                    : "tp-glass-nested hover:border-cyan-400/40"
+                }`}
               >
-                <div className="md:w-48 shrink-0 flex md:flex-col items-center md:items-start gap-2.5 md:gap-1.5">
-                  <span className="font-mono tabular-nums text-base font-bold text-white">
-                    {slot.startTime} – {slot.endTime}
+                <div className="md:w-52 shrink-0 flex md:flex-col items-center md:items-start gap-2.5 md:gap-1.5">
+                  <span className="font-mono tabular-nums text-[15px] font-bold text-white">
+                    {formatDisplayTime12h(slot.startTime)} –{" "}
+                    {formatDisplayTime12h(slot.endTime)}
                   </span>
                   <span className="text-[13px] font-mono font-semibold tabular-nums px-2.5 py-0.5 rounded bg-[#070816]/75 border border-white/15 text-[#22D3EE]">
-                    {mins !== null ? `${mins} min` : "—"}
+                    {mins !== null ? `${mins} min` : "—"} · {meta.roleGroup}
                   </span>
                 </div>
 

@@ -4,20 +4,48 @@ import { z } from "zod";
 // Core Input & Metrics Contracts
 // ============================================================================
 
+export const VenueSettingSchema = z.enum(["Indoor", "Outdoor", "Hybrid"]);
+export type VenueSetting = z.infer<typeof VenueSettingSchema>;
+
+export const SupportedCurrencySchema = z.enum(["INR", "USD", "EUR"]);
+export type SupportedCurrency = z.infer<typeof SupportedCurrencySchema>;
+
+export const EventConstraintSchema = z.enum([
+  "veg_dietary",
+  "tight_budget",
+  "av_heavy",
+  "first_time_organizers",
+]);
+export type EventConstraint = z.infer<typeof EventConstraintSchema>;
+
 export const EventInputSchema = z.object({
   eventType: z.string().trim().min(1, "Event type is required"),
   date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format"),
+  startTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Start time must be in HH:MM format")
+    .default("10:00"),
+  durationHours: z
+    .number()
+    .min(0.5, "Duration must be at least 0.5 hours")
+    .max(24, "Duration cannot exceed 24 hours")
+    .refine((val) => Math.round(val * 2) === val * 2, {
+      message: "Duration must be in 0.5-hour increments",
+    })
+    .default(6),
+  venueSetting: VenueSettingSchema.default("Indoor"),
   budget: z
     .number()
     .int("Budget must be a whole integer")
     .positive("Budget must be a positive integer"),
-  currency: z.string().trim().min(1).default("INR"),
+  currency: SupportedCurrencySchema.default("INR"),
   guests: z
     .number()
     .int("Guests must be a whole integer")
     .positive("Guests must be a positive integer"),
+  constraints: z.array(EventConstraintSchema).default([]),
   context: z.string().trim().optional(),
 });
 
@@ -107,7 +135,7 @@ export type EventPlan = z.infer<typeof EventPlanSchema>;
 
 export const AuditIssueSchema = z.object({
   id: z.string().min(1),
-  severity: z.enum(["critical", "warning"]),
+  severity: z.enum(["critical", "warning", "advisory"]),
   area: z.enum(["schedule", "budget", "checklist"]),
   source: z.enum(["deterministic", "devils-advocate"]),
   issue: z.string().min(1),
@@ -126,7 +154,7 @@ export const AuditReportSchema = z.object({
 export type AuditReport = z.infer<typeof AuditReportSchema>;
 
 // ============================================================================
-// Workhorse Revision & Crisis Contracts
+// Workhorse Revision, Before/After Diff & Crisis Contracts
 // ============================================================================
 
 export const IssueResolutionSchema = z.object({
@@ -137,6 +165,14 @@ export const IssueResolutionSchema = z.object({
 
 export type IssueResolution = z.infer<typeof IssueResolutionSchema>;
 
+export const BeforeAfterDiffItemSchema = z.object({
+  metric: z.string().min(1),
+  draftValue: z.string().min(1),
+  finalValue: z.string().min(1),
+});
+
+export type BeforeAfterDiffItem = z.infer<typeof BeforeAfterDiffItemSchema>;
+
 export interface ConfidencePillar {
   key: "budget" | "schedule" | "checklist" | "audit";
   label: string;
@@ -145,10 +181,24 @@ export interface ConfidencePillar {
   detail: string;
 }
 
+export interface BudgetParitySummary {
+  exactCapMatch: boolean;
+  exactPercentParity: boolean;
+  categoryShares: Array<{
+    category: string;
+    amount: number;
+    sharePct: number;
+  }>;
+  lineShares: Record<string, number>;
+}
+
+export type EngineMode = "live-gemini" | "resilience-fallback";
+
 export const WorkhorseRevisionOutputSchema = z.object({
   plan: EventPlanSchema,
   changesMade: z.array(z.string()),
   resolutions: z.array(IssueResolutionSchema).optional(),
+  beforeAfterDiff: z.array(BeforeAfterDiffItemSchema).optional(),
 });
 
 export type WorkhorseRevisionOutput = z.infer<
@@ -173,10 +223,12 @@ export const PlanRequestSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("plan"),
     input: EventInputSchema,
+    forceFallback: z.boolean().optional(),
   }),
   z.object({
     mode: z.literal("crisis"),
     crisis: CrisisPayloadSchema,
+    forceFallback: z.boolean().optional(),
   }),
 ]);
 
@@ -189,10 +241,17 @@ export type PlanRequest = z.infer<typeof PlanRequestSchema>;
 export type StreamStage =
   | "mastermind"
   | "workhorse_draft"
-  | "devils_advocate"
+  | "advocate_audit"
   | "workhorse_revision"
-  | "complete"
+  | "verified"
   | "error";
+
+export interface FinalAuditSummary {
+  passed: boolean;
+  remainingDeterministicIssues: AuditIssue[];
+  finalScore: number;
+  breakdown?: ConfidencePillar[];
+}
 
 export type StreamEvent =
   | {
@@ -207,31 +266,46 @@ export type StreamEvent =
     }
   | {
       type: "mastermind";
+      stage: "mastermind";
       data: MastermindBrief;
     }
   | {
       type: "workhorse_draft";
+      stage: "workhorse_draft";
       data: EventPlan;
     }
   | {
-      type: "devils_advocate";
+      type: "advocate_audit";
+      stage: "advocate_audit";
       data: AuditReport;
     }
   | {
       type: "workhorse_revision";
+      stage: "workhorse_revision";
       data: {
         plan: EventPlan;
         changesMade: string[];
         resolutions?: IssueResolution[];
-        finalAudit: {
-          passed: boolean;
-          remainingDeterministicIssues: AuditIssue[];
-          finalScore: number;
-          breakdown?: ConfidencePillar[];
-        };
+        beforeAfterDiff: BeforeAfterDiffItem[];
+        finalAudit: FinalAuditSummary;
+      };
+    }
+  | {
+      type: "verified";
+      stage: "verified";
+      engineMode: EngineMode;
+      data: {
+        plan: EventPlan;
+        changesMade: string[];
+        resolutions: IssueResolution[];
+        beforeAfterDiff: BeforeAfterDiffItem[];
+        finalAudit: FinalAuditSummary;
+        budgetParity: BudgetParitySummary;
+        engineMode: EngineMode;
       };
     }
   | {
       type: "error";
+      stage: "error";
       message: string;
     };

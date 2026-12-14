@@ -3,13 +3,22 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { formatCurrency } from "@/lib/export";
-import type { AuditIssue, BudgetItem, EventInput } from "@/lib/types";
-import { findContingencyReserveItem } from "@/lib/validator";
+import type {
+  AuditIssue,
+  BudgetItem,
+  BudgetParitySummary,
+  EventInput,
+} from "@/lib/types";
+import {
+  findContingencyReserveItem,
+  verifyExactBudgetParity,
+} from "@/lib/validator";
 
 interface BudgetTabProps {
   input: EventInput;
   budget: BudgetItem[];
   totalBudgetAllocated: number;
+  budgetParity?: BudgetParitySummary;
   remainingDeterministicIssues: AuditIssue[];
 }
 
@@ -27,28 +36,24 @@ export function BudgetTab({
   input,
   budget,
   totalBudgetAllocated,
+  budgetParity,
   remainingDeterministicIssues,
 }: BudgetTabProps) {
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
 
+  const parity = budgetParity ?? verifyExactBudgetParity(input, budget);
+
   const budgetOverflowIssues = remainingDeterministicIssues.filter(
     (i) => i.area === "budget" && i.severity === "critical"
   );
+  const exactMatchVerified =
+    parity.exactCapMatch &&
+    parity.exactPercentParity &&
+    budgetOverflowIssues.length === 0;
   const underBudget =
     totalBudgetAllocated <= input.budget && budgetOverflowIssues.length === 0;
   const remaining = input.budget - totalBudgetAllocated;
   const reserveItem = findContingencyReserveItem(budget);
-
-  const categoryTotals = new Map<string, number>();
-  for (const item of budget) {
-    categoryTotals.set(
-      item.category,
-      (categoryTotals.get(item.category) ?? 0) + item.estimatedCost
-    );
-  }
-  const categories = Array.from(categoryTotals.entries()).sort(
-    (a, b) => b[1] - a[1]
-  );
 
   const maxLineCost = Math.max(...budget.map((b) => b.estimatedCost), 1);
 
@@ -56,7 +61,7 @@ export function BudgetTab({
   const circumference = 2 * Math.PI * radius;
   const totalForChart = Math.max(totalBudgetAllocated, 1);
 
-  const donutSegments = categories.reduce<
+  const donutSegments = parity.categoryShares.reduce<
     Array<{
       category: string;
       amount: number;
@@ -65,15 +70,15 @@ export function BudgetTab({
       offset: number;
       color: (typeof SLICE_PALETTE)[number];
     }>
-  >((acc, [category, amount], idx) => {
+  >((acc, catShare, idx) => {
     const prevOffset =
       idx === 0 ? 0 : acc[idx - 1].offset + acc[idx - 1].dashLength;
-    const fraction = amount / totalForChart;
+    const fraction = catShare.amount / totalForChart;
     const dashLength = fraction * circumference;
     acc.push({
-      category,
-      amount,
-      pct: Math.round(fraction * 100),
+      category: catShare.category,
+      amount: catShare.amount,
+      pct: catShare.sharePct,
       dashLength,
       offset: prevOffset,
       color: SLICE_PALETTE[idx % SLICE_PALETTE.length],
@@ -101,18 +106,24 @@ export function BudgetTab({
 
         <span
           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[13px] font-mono font-semibold ${
-            underBudget
+            exactMatchVerified
               ? "bg-emerald-400/12 border-emerald-400/35 text-[#34D399]"
+              : underBudget
+              ? "bg-cyan-400/12 border-cyan-400/35 text-[#22D3EE]"
               : "bg-rose-500/15 border-rose-400/40 text-[#FB7185]"
           }`}
         >
-          {underBudget ? (
+          {exactMatchVerified || underBudget ? (
             <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
           ) : (
             <AlertTriangle className="w-4 h-4" aria-hidden="true" />
           )}
           <span>
-            {underBudget ? "Under Budget Verified" : "Budget Check Required"}
+            {exactMatchVerified
+              ? "✓ 100% Exact Match"
+              : underBudget
+              ? "Under Budget Verified"
+              : "Budget Check Required"}
           </span>
         </span>
       </div>
@@ -195,7 +206,7 @@ export function BudgetTab({
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#CBD5E1]">
-                Total
+                100% Share
               </span>
               <span className="text-base font-mono tabular-nums font-bold text-white mt-0.5">
                 {formatCurrency(totalBudgetAllocated, input.currency)}
@@ -205,9 +216,14 @@ export function BudgetTab({
         </div>
 
         <div className="md:col-span-8 space-y-2.5">
-          <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-[#CBD5E1]">
-            Category Share
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-[#CBD5E1]">
+              Category Share (Largest-Remainder Exact 100%)
+            </h3>
+            <span className="text-xs font-mono font-bold text-[#34D399]">
+              Sum: {donutSegments.reduce((s, seg) => s + seg.pct, 0)}%
+            </span>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {donutSegments.map((seg) => {
               const isHighlighted = hoveredCategory === seg.category;
@@ -268,10 +284,7 @@ export function BudgetTab({
                   4,
                   Math.round((row.estimatedCost / maxLineCost) * 100)
                 );
-                const sharePct =
-                  totalBudgetAllocated > 0
-                    ? Math.round((row.estimatedCost / totalBudgetAllocated) * 100)
-                    : 0;
+                const sharePct = parity.lineShares[row.id] ?? 0;
 
                 return (
                   <tr
@@ -329,7 +342,9 @@ export function BudgetTab({
                 </td>
                 <td
                   className={`py-3.5 px-4 text-right font-bold ${
-                    underBudget ? "text-[#34D399]" : "text-[#FB7185]"
+                    exactMatchVerified || underBudget
+                      ? "text-[#34D399]"
+                      : "text-[#FB7185]"
                   }`}
                 >
                   {formatCurrency(totalBudgetAllocated, input.currency)}
@@ -337,7 +352,9 @@ export function BudgetTab({
               </tr>
               <tr>
                 <td colSpan={4} className="pb-3.5 px-4 text-[14px] text-[#CBD5E1]">
-                  {remaining >= 0
+                  {remaining === 0
+                    ? "Exact Cap Parity (100% Reconciled)"
+                    : remaining > 0
                     ? "Remaining Unallocated Headroom"
                     : "Cap Overflow"}
                 </td>
@@ -346,7 +363,7 @@ export function BudgetTab({
                     remaining >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
                   }`}
                 >
-                  {remaining >= 0 ? "+" : ""}
+                  {remaining > 0 ? "+" : ""}
                   {formatCurrency(remaining, input.currency)}
                 </td>
               </tr>

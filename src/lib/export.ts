@@ -4,6 +4,7 @@ import type {
   EventInput,
   EventPlan,
 } from "./types";
+import { verifyExactBudgetParity } from "./validator";
 
 /**
  * Formats currency consistently across client components and exports.
@@ -15,6 +16,9 @@ export function formatCurrency(amount: number, currency: string): string {
   }
   if (currency === "USD") {
     return `$${rounded.toLocaleString("en-US")}`;
+  }
+  if (currency === "EUR") {
+    return `€${rounded.toLocaleString("en-US")}`;
   }
   return `${currency} ${rounded.toLocaleString("en-US")}`;
 }
@@ -122,7 +126,8 @@ export function planToMarkdown(
   lines.push("");
   lines.push("## Event Parameters");
   lines.push(`- **Event Type:** ${input.eventType}`);
-  lines.push(`- **Date:** ${input.date}`);
+  lines.push(`- **Date & Window:** ${input.date} @ ${input.startTime} (${input.durationHours}h)`);
+  lines.push(`- **Venue Setting:** ${input.venueSetting}`);
   lines.push(`- **Guests:** ${input.guests}`);
   lines.push(
     `- **Budget:** ${formatCurrency(plan.totalBudgetAllocated, input.currency)} / ${formatCurrency(input.budget, input.currency)} cap`
@@ -309,12 +314,10 @@ export function exportPlanDossierPDF({
     })
     .join("");
 
+  const parity = verifyExactBudgetParity(input, plan.budget);
   const budgetRows = plan.budget
     .map((b) => {
-      const sharePct =
-        plan.totalBudgetAllocated > 0
-          ? Math.round((b.estimatedCost / plan.totalBudgetAllocated) * 100)
-          : 0;
+      const sharePct = parity.lineShares[b.id] ?? 0;
       return `
       <tr>
         <td class="nowrap"><strong>${escapeHtml(b.category)}</strong></td>

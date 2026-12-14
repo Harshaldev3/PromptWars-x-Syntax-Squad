@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, RotateCcw, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  RotateCcw,
+  ShieldCheck,
+} from "lucide-react";
 import {
   AGENT_PERSONAS,
   AgentAvatar,
@@ -11,6 +18,8 @@ import { formatCurrency } from "@/lib/export";
 import type {
   AuditIssue,
   AuditReport,
+  BeforeAfterDiffItem,
+  EngineMode,
   EventPlan,
   MastermindBrief,
   StreamStage,
@@ -18,11 +27,14 @@ import type {
 
 interface WarRoomStripProps {
   currentStage: StreamStage | "idle";
+  statusMessage?: string;
   isCrisisMode: boolean;
+  engineMode?: EngineMode | null;
   brief: MastermindBrief | null;
   draft: EventPlan | null;
   auditReport: AuditReport | null;
   changesCount: number;
+  beforeAfterDiff?: BeforeAfterDiffItem[];
   finalBudgetAllocated?: number;
   currency?: string;
   finalAudit: {
@@ -53,11 +65,14 @@ function SpeakingWave({ colorClass }: { colorClass: string }) {
 
 export function WarRoomStrip({
   currentStage,
+  statusMessage,
   isCrisisMode,
+  engineMode,
   brief,
   draft,
   auditReport,
   changesCount,
+  beforeAfterDiff,
   finalBudgetAllocated,
   currency = "INR",
   finalAudit,
@@ -76,8 +91,8 @@ export function WarRoomStrip({
       : "idle";
 
   const vikramMood: AgentMood =
-    currentStage === "devils_advocate" ||
-    (isCrisisMode && currentStage !== "complete")
+    currentStage === "advocate_audit" ||
+    (isCrisisMode && currentStage !== "verified")
       ? "alert"
       : auditReport && auditReport.issues.length > 0 && !finalAudit
       ? "alert"
@@ -88,25 +103,32 @@ export function WarRoomStrip({
   const issueCount = auditReport?.issues.length ?? 0;
   const criticalCount =
     auditReport?.issues.filter((i) => i.severity === "critical").length ?? 0;
+  const advisoryCount = issueCount - criticalCount;
   const topIssue = auditReport?.issues[0] ?? null;
   const remainingDetCount =
     finalAudit?.remainingDeterministicIssues.length ?? 0;
 
-  const liveActivityLabel =
-    currentStage === "mastermind"
-      ? "Aarav is sizing up the crowd & hard rules..."
-      : currentStage === "workhorse_draft"
-      ? "Maya is mapping out your event flow..."
-      : currentStage === "devils_advocate"
-      ? "Vikram is tearing apart the budget & schedule..."
-      : currentStage === "workhorse_revision"
-      ? "Maya is patching every single flaw Vikram caught..."
-      : null;
+  const isStreamingStage =
+    currentStage === "mastermind" ||
+    currentStage === "workhorse_draft" ||
+    currentStage === "advocate_audit" ||
+    currentStage === "workhorse_revision";
+
+  const liveActivityLabel = isStreamingStage
+    ? statusMessage ||
+      (currentStage === "mastermind"
+        ? "Aarav is locking timeline bounds & budget rules..."
+        : currentStage === "workhorse_draft"
+        ? "Maya is generating Draft 1..."
+        : currentStage === "advocate_audit"
+        ? "Vikram is running risk & math audit..."
+        : "Maya is resolving every flagged ticket...")
+    : null;
 
   const liveWaveColor =
     currentStage === "mastermind"
       ? "bg-[#22D3EE]"
-      : currentStage === "devils_advocate"
+      : currentStage === "advocate_audit"
       ? "bg-[#FF2E63]"
       : "bg-[#34D399]";
 
@@ -117,11 +139,24 @@ export function WarRoomStrip({
     >
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-xl font-bold text-white">
-            {isCrisisMode ? "Crisis War Room" : "The Crew Room"}
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-bold text-white">
+              {isCrisisMode ? "Crisis War Room" : "The Crew Room"}
+            </h2>
+            {engineMode && (
+              <span
+                className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
+                  engineMode === "live-gemini"
+                    ? "border-cyan-400/35 bg-cyan-400/10 text-[#22D3EE]"
+                    : "border-amber-400/35 bg-amber-400/10 text-amber-200"
+                }`}
+              >
+                {engineMode === "live-gemini" ? "GEMINI" : "FALLBACK"}
+              </span>
+            )}
+          </div>
           <p className="text-[14px] text-[#CBD5E1]">
-            Live teamwork &amp; adversarial audit
+            Live SSE debate &amp; deterministic audit gate
           </p>
         </div>
 
@@ -140,6 +175,48 @@ export function WarRoomStrip({
             <span>Rules</span>
           </button>
         )}
+      </div>
+
+      {/* 5-Stage Progress Stepper Chips */}
+      <div className="grid grid-cols-5 gap-1.5 text-center">
+        {(
+          [
+            { id: "mastermind", label: "01 Brief", done: Boolean(brief) },
+            { id: "workhorse_draft", label: "02 Draft", done: Boolean(draft) },
+            {
+              id: "advocate_audit",
+              label: "03 Audit",
+              done: Boolean(auditReport),
+            },
+            {
+              id: "workhorse_revision",
+              label: "04 Patch",
+              done: Boolean(finalAudit),
+            },
+            {
+              id: "verified",
+              label: "05 Verify",
+              done: currentStage === "verified" && Boolean(finalAudit),
+            },
+          ] as const
+        ).map((step) => {
+          const isCurrent = currentStage === step.id;
+          return (
+            <div
+              key={step.id}
+              className={`px-1.5 py-1 rounded-md border text-[11px] font-mono font-bold transition-colors ${
+                isCurrent
+                  ? "border-[#22D3EE] bg-cyan-400/20 text-white shadow-[0_0_12px_rgba(34,211,238,0.3)]"
+                  : step.done
+                  ? "border-emerald-400/35 bg-emerald-400/12 text-[#34D399]"
+                  : "border-white/10 bg-white/5 text-slate-400"
+              }`}
+            >
+              {step.done && !isCurrent ? "✓ " : ""}
+              {step.label}
+            </div>
+          );
+        })}
       </div>
 
       {/* Mini Animated Agent Flow Loop: Aarav -> Maya -> Vikram -> Maya */}
@@ -176,7 +253,7 @@ export function WarRoomStrip({
             stroke={draft ? "#FB7185" : "rgba(255,255,255,0.2)"}
             strokeWidth="2"
             strokeLinecap="round"
-            className={currentStage === "devils_advocate" ? "tp-flow-dash" : ""}
+            className={currentStage === "advocate_audit" ? "tp-flow-dash" : ""}
           />
           <path
             d="M23 2L28 6L23 10"
@@ -197,7 +274,9 @@ export function WarRoomStrip({
             stroke={auditReport ? "#34D399" : "rgba(255,255,255,0.2)"}
             strokeWidth="2"
             strokeLinecap="round"
-            className={currentStage === "workhorse_revision" ? "tp-flow-dash" : ""}
+            className={
+              currentStage === "workhorse_revision" ? "tp-flow-dash" : ""
+            }
           />
           <path
             d="M23 10.5L27.5 10.5L27 6"
@@ -260,7 +339,7 @@ export function WarRoomStrip({
                 : "bg-rose-500/15 text-[#FB7185]"
             }`}
           >
-            {currentStage === "devils_advocate"
+            {currentStage === "advocate_audit"
               ? "Auditing"
               : auditReport
               ? `${issueCount} Flaws`
@@ -277,7 +356,7 @@ export function WarRoomStrip({
         </div>
       )}
 
-      {/* Natural, Lively Human Team Banter */}
+      {/* Live SSE Team Transcript */}
       <div className="space-y-3" aria-live="polite">
         {(brief || currentStage === "mastermind") && (
           <div className="tp-stagger-row flex items-start gap-2.5">
@@ -285,7 +364,7 @@ export function WarRoomStrip({
             <div className="flex-1 rounded-2xl rounded-tl-sm border border-cyan-400/30 bg-cyan-400/10 px-3.5 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-bold text-[#22D3EE]">
-                  Aarav
+                  Aarav · Event Director
                 </span>
                 <span className="text-xs font-mono font-bold text-[#CBD5E1]">
                   01
@@ -298,8 +377,8 @@ export function WarRoomStrip({
                       fullAaravBubble ? "" : "line-clamp-2"
                     }`}
                   >
-                    Alright team, locked {brief.hardConstraints.length}{" "}
-                    guardrails so nobody blows the budget. {brief.budgetStrategy}
+                    Locked {brief.hardConstraints.length} rules &amp; meal/timeline bounds.{" "}
+                    {brief.budgetStrategy}
                   </p>
                   {brief.budgetStrategy.length > 85 && (
                     <button
@@ -313,7 +392,7 @@ export function WarRoomStrip({
                 </div>
               ) : (
                 <p className="mt-1 text-[15px] text-white leading-snug">
-                  Sizing up guest count, lead time, and budget guardrails...
+                  Locking timeline bounds, throughput rules, and budget weights...
                 </p>
               )}
             </div>
@@ -326,7 +405,7 @@ export function WarRoomStrip({
             <div className="flex-1 rounded-2xl rounded-tl-sm border border-emerald-400/30 bg-emerald-400/10 px-3.5 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-bold text-[#34D399]">
-                  Maya
+                  Maya · Draft 1
                 </span>
                 <span className="text-xs font-mono font-bold text-[#CBD5E1]">
                   02
@@ -334,25 +413,25 @@ export function WarRoomStrip({
               </div>
               <p className="mt-1 text-[15px] text-white leading-snug">
                 {draft
-                  ? `${isCrisisMode ? "Pulled up the baseline:" : "On it! Built"} ${draft.schedule.length} time blocks, ${draft.budget.length} cost lines, and ${draft.checklist.length} prep tasks.`
-                  : "Putting together the run-of-show, vendor costs, and checklist..."}
+                  ? `${isCrisisMode ? "Loaded baseline:" : "Draft 1 ready:"} ${draft.schedule.length} slots, ${draft.budget.length} budget lines, ${draft.checklist.length} tasks.`
+                  : "Generating Draft 1 schedule, budget, and checklist..."}
               </p>
             </div>
           </div>
         )}
 
-        {(auditReport || currentStage === "devils_advocate") && (
+        {(auditReport || currentStage === "advocate_audit") && (
           <div className="tp-stagger-row flex items-start gap-2.5">
             <AgentAvatar agent="advocate" mood={vikramMood} size="sm" />
             <div className="flex-1 rounded-2xl rounded-tl-sm border border-rose-400/45 border-l-4 border-l-[#FF2E63] bg-rose-950/45 px-3.5 py-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[13px] font-bold text-[#FB7185]">
-                  Vikram
+                  Vikram · Risk Hawk
                 </span>
                 {auditReport && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FF2E63] text-white text-xs font-mono font-bold">
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    REJECTED &amp; SENT BACK
+                    {criticalCount} CRITICAL · {advisoryCount} ADVISORY
                   </span>
                 )}
               </div>
@@ -360,9 +439,9 @@ export function WarRoomStrip({
               {auditReport ? (
                 <>
                   <p className="text-[15px] font-semibold text-white leading-snug">
-                    Hold up—this scored {auditReport.score}/100. Caught{" "}
-                    {issueCount} flaw{issueCount === 1 ? "" : "s"} (
-                    {criticalCount} critical). Fixing before guests notice!
+                    Scored Draft 1 at {auditReport.score}/100. Flagged{" "}
+                    {issueCount} finding{issueCount === 1 ? "" : "s"}—sending
+                    back to Maya to resolve!
                   </p>
                   {topIssue && (
                     <div className="rounded-lg bg-[#070816]/80 border border-rose-400/30 px-3 py-2 text-[14px] text-white leading-snug">
@@ -373,7 +452,7 @@ export function WarRoomStrip({
                 </>
               ) : (
                 <p className="text-[15px] text-white leading-snug">
-                  Checking every rupee, timestamp overlap, and hidden risk...
+                  Checking food-per-head, meal windows, bottlenecks, and weather exposure...
                 </p>
               )}
             </div>
@@ -383,10 +462,10 @@ export function WarRoomStrip({
         {(finalAudit || currentStage === "workhorse_revision") && (
           <div className="tp-stagger-row flex items-start gap-2.5">
             <AgentAvatar agent="workhorse" mood={mayaMood} size="sm" />
-            <div className="flex-1 rounded-2xl rounded-tl-sm border border-emerald-400/40 bg-emerald-400/12 px-3.5 py-2.5">
+            <div className="flex-1 rounded-2xl rounded-tl-sm border border-emerald-400/40 bg-emerald-400/12 px-3.5 py-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-bold text-[#34D399]">
-                  Maya
+                  Maya · Verified Revision
                 </span>
                 {finalAudit && (
                   <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[#00FFA3] text-[#070816]">
@@ -394,16 +473,16 @@ export function WarRoomStrip({
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-[15px] text-white leading-snug">
+              <p className="text-[15px] text-white leading-snug">
                 {finalAudit
-                  ? `Patched all ${changesCount} item${changesCount === 1 ? "" : "s"} and submitted for final deterministic sign-off.`
-                  : `Fixing all ${issueCount} ticket(s) from Vikram right now...`}
+                  ? `Resolved ${changesCount} ticket${changesCount === 1 ? "" : "s"}${beforeAfterDiff && beforeAfterDiff.length > 0 ? ` (${beforeAfterDiff.length} Before/After diffs logged)` : ""}.`
+                  : `Patching all ${issueCount} ticket(s) from Vikram right now...`}
               </p>
             </div>
           </div>
         )}
 
-        {/* Turn 05: Deterministic Final Audit Sign-Off (Zero extra LLM calls) */}
+        {/* Step 05: Deterministic Validator Verification */}
         {finalAudit && (
           <div className="tp-stagger-row flex items-start gap-2.5">
             <div
@@ -435,7 +514,7 @@ export function WarRoomStrip({
                       : "text-amber-300"
                   }`}
                 >
-                  05 · Final Audit Sign-Off
+                  05 · Deterministic Gate
                 </span>
                 <span
                   className={`text-xs font-mono font-bold px-2 py-0.5 rounded ${
@@ -444,12 +523,19 @@ export function WarRoomStrip({
                       : "bg-amber-400 text-[#070816]"
                   }`}
                 >
-                  {remainingDetCount === 0 ? "APPROVED" : "HUMAN REVIEW"}
+                  {remainingDetCount === 0 ? (
+                    <span className="inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                      VERIFIED
+                    </span>
+                  ) : (
+                    "HUMAN REVIEW"
+                  )}
                 </span>
               </div>
               <p className="mt-1 text-[15px] text-white leading-snug">
                 {remainingDetCount === 0
-                  ? `Rechecked revised plan: Budget sums cleanly to ${finalBudgetAllocated !== undefined ? formatCurrency(finalBudgetAllocated, currency) : "cap"}, 0 schedule overlaps, all critical issues cleared — Approved.`
+                  ? `Exact 100% cap match (${finalBudgetAllocated !== undefined ? formatCurrency(finalBudgetAllocated, currency) : "cap"}), 5-min snapped timestamps, 0 overlaps.`
                   : `Needs Human Approval: ${remainingDetCount} check(s) remain unresolved (${finalAudit.remainingDeterministicIssues[0]?.issue ?? "review required"}).`}
               </p>
             </div>

@@ -21,13 +21,20 @@ interface ChecklistTabProps {
   onRemoveCustomTask: (id: string) => void;
 }
 
-type ChecklistFilter = "all" | "todo" | "completed";
+type PhaseFilter = "all" | "before-event" | "setup" | "during-event";
+
+const PHASE_FILTER_PILLS: Array<{ id: PhaseFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "before-event", label: "Before Event" },
+  { id: "setup", label: "Setup" },
+  { id: "during-event", label: "During Event" },
+];
 
 const PHASE_ORDER: Array<{ key: ChecklistItem["phase"]; label: string }> = [
-  { key: "weeks-before", label: "Weeks Before" },
-  { key: "week-of", label: "Week Of" },
-  { key: "day-before", label: "Day Before" },
-  { key: "event-day", label: "Event Day" },
+  { key: "weeks-before", label: "Before Event (Weeks Prior)" },
+  { key: "week-of", label: "Before Event (Week Of)" },
+  { key: "day-before", label: "Setup (Day Before)" },
+  { key: "event-day", label: "During Event (Event Day)" },
 ];
 
 const PRIORITY_META: Record<
@@ -48,6 +55,18 @@ const PRIORITY_META: Record<
   },
 };
 
+function matchesPhaseFilter(
+  phase: ChecklistItem["phase"],
+  filter: PhaseFilter
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "before-event") {
+    return phase === "weeks-before" || phase === "week-of";
+  }
+  if (filter === "setup") return phase === "day-before";
+  return phase === "event-day";
+}
+
 export function ChecklistTab({
   checklist,
   customTasks,
@@ -59,7 +78,7 @@ export function ChecklistTab({
   onAddCustomTask,
   onRemoveCustomTask,
 }: ChecklistTabProps) {
-  const [filter, setFilter] = useState<ChecklistFilter>("all");
+  const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>("all");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskPhase, setNewTaskPhase] =
     useState<ChecklistItem["phase"]>("week-of");
@@ -73,12 +92,9 @@ export function ChecklistTab({
   const progressPct =
     totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
-  const filteredChecklist = combinedChecklist.filter((item) => {
-    const isDone = Boolean(checkedIds[item.id]);
-    if (filter === "todo") return !isDone;
-    if (filter === "completed") return isDone;
-    return true;
-  });
+  const filteredChecklist = combinedChecklist.filter((item) =>
+    matchesPhaseFilter(item.phase, phaseFilter)
+  );
 
   const handleAddSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -102,52 +118,48 @@ export function ChecklistTab({
       aria-labelledby="action-checklist-heading"
     >
       <div className="space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="p-2.5 rounded-xl bg-emerald-400/12 border border-emerald-400/30 text-[#34D399]">
               <ListChecks className="w-6 h-6" aria-hidden="true" />
             </span>
             <div>
-              <h2
-                id="action-checklist-heading"
-                className="text-2xl font-extrabold tracking-tight text-white"
-              >
-                Action Checklist — Everything To Do
-              </h2>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2
+                  id="action-checklist-heading"
+                  className="text-2xl font-extrabold tracking-tight text-white"
+                >
+                  Action Checklist — Everything To Do
+                </h2>
+                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-emerald-400/15 text-[#34D399] border border-emerald-400/35 tabular-nums">
+                  {doneCount}/{totalCount} done
+                </span>
+              </div>
               <p className="text-[15px] text-[#CBD5E1] mt-0.5">
-                <span className="font-mono tabular-nums font-bold text-white">
-                  {doneCount} of {totalCount}
-                </span>{" "}
-                tasks completed ({progressPct}%) · Progress saved automatically
+                {progressPct}% ready · Progress persisted automatically in browser storage
               </p>
             </div>
           </div>
 
           <div
-            className="inline-flex p-1 rounded-xl bg-[#070816]/75 border border-white/15 self-start md:self-auto"
+            className="inline-flex flex-wrap p-1 rounded-xl bg-[#070816]/75 border border-white/15 self-start lg:self-auto no-print"
             role="group"
-            aria-label="Checklist Filter"
+            aria-label="Checklist Phase Filter"
           >
-            {(
-              [
-                { id: "all", label: `All (${totalCount})` },
-                { id: "todo", label: `To Do (${totalCount - doneCount})` },
-                { id: "completed", label: `Completed (${doneCount})` },
-              ] as const
-            ).map((opt) => {
-              const active = filter === opt.id;
+            {PHASE_FILTER_PILLS.map((pill) => {
+              const active = phaseFilter === pill.id;
               return (
                 <button
-                  key={opt.id}
+                  key={pill.id}
                   type="button"
-                  onClick={() => setFilter(opt.id)}
-                  className={`tp-press px-3.5 py-2 rounded-lg text-[14px] font-semibold cursor-pointer ${
+                  onClick={() => setPhaseFilter(pill.id)}
+                  className={`tp-press px-3.5 py-2 rounded-lg text-[13px] font-semibold cursor-pointer ${
                     active
                       ? "bg-gradient-to-r from-[#00E5FF] to-[#34D399] text-[#070816]"
                       : "text-[#CBD5E1] hover:text-white"
                   }`}
                 >
-                  {opt.label}
+                  {pill.label}
                 </button>
               );
             })}
@@ -164,9 +176,7 @@ export function ChecklistTab({
 
       {filteredChecklist.length === 0 ? (
         <div className="tp-glass-nested rounded-xl p-8 text-center text-[15px] text-[#CBD5E1]">
-          {filter === "completed"
-            ? "No tasks checked off yet—click any task to mark it complete."
-            : "Every task is checked off! You are ready for event day."}
+          No checklist tasks in this phase filter yet—add a custom task below or switch to All.
         </div>
       ) : (
         <div className="space-y-6">
@@ -273,7 +283,7 @@ export function ChecklistTab({
                             type="button"
                             onClick={() => onRemoveCustomTask(item.id)}
                             aria-label={`Remove custom task ${item.task}`}
-                            className="tp-press px-3.5 text-[#CBD5E1] hover:text-[#FB7185] cursor-pointer self-center"
+                            className="tp-press px-3.5 text-[#CBD5E1] hover:text-[#FB7185] cursor-pointer self-center no-print"
                           >
                             <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
@@ -291,7 +301,7 @@ export function ChecklistTab({
       {/* Clean Minimal "+ Add Custom Task" Inline Bar */}
       <form
         onSubmit={handleAddSubmit}
-        className="tp-glass-nested rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3 border-dashed border-white/20"
+        className="tp-glass-nested rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3 border-dashed border-white/20 no-print"
       >
         <input
           type="text"

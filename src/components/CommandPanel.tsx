@@ -2,13 +2,16 @@
 
 import {
   ArrowRight,
+  Building2,
   Cake,
+  Clock,
   Cpu,
   Laptop,
   PencilLine,
   Play,
   Sparkles,
   Square,
+  Trees,
   Users,
   X,
 } from "lucide-react";
@@ -18,7 +21,12 @@ import {
   type AgentRole,
 } from "@/components/AgentAvatar";
 import { formatCurrency } from "@/lib/export";
-import type { EventInput } from "@/lib/types";
+import type {
+  EventConstraint,
+  EventInput,
+  SupportedCurrency,
+  VenueSetting,
+} from "@/lib/types";
 
 export interface JudgePreset {
   id: string;
@@ -28,9 +36,13 @@ export interface JudgePreset {
   stampTone: "tight" | "balanced" | "sprint";
   eventType: string;
   daysAhead: number;
+  startTime: string;
+  durationHours: number;
+  venueSetting: VenueSetting;
   budget: number;
-  currency: string;
+  currency: SupportedCurrency;
   guests: number;
+  constraints: EventConstraint[];
   context: string;
 }
 
@@ -39,46 +51,78 @@ export const JUDGE_PRESETS: JudgePreset[] = [
     id: "tech-fest",
     label: "College Tech Fest",
     story:
-      "300 students flooding the auditorium & courtyard for a full-day hackathon—stretch every rupee for AV, snacks, and stage ops.",
+      "300 students across auditorium & courtyard for a 9-hour hackathon—stretch every rupee for AV, lunch break, and stage ops.",
     difficultyStamp: "TIGHT · ₹133/GUEST",
     stampTone: "tight",
     eventType: "College Tech Fest",
     daysAhead: 14,
+    startTime: "09:00",
+    durationHours: 9,
+    venueSetting: "Hybrid",
     budget: 40000,
     currency: "INR",
     guests: 300,
+    constraints: ["tight_budget", "av_heavy"],
     context:
-      "Campus auditorium, 1-day hackathon + tech talks, tight per-guest budget",
+      "Campus auditorium + courtyard demos, 1-day hackathon & tech talks",
   },
   {
     id: "ai-workshop",
     label: "AI Hands-On Workshop",
     story:
-      "60 builders bringing laptops into a college lab—cannot fail on extension boards, Wi-Fi failover, or coffee breaks.",
+      "60 builders bringing laptops into a college lab—requires extension boards, Wi-Fi failover, lunch break, and clear runbook.",
     difficultyStamp: "MODERATE · ₹250/GUEST",
     stampTone: "balanced",
     eventType: "AI Hands-On Workshop",
     daysAhead: 10,
+    startTime: "10:00",
+    durationHours: 5,
+    venueSetting: "Indoor",
     budget: 15000,
     currency: "INR",
     guests: 60,
+    constraints: ["av_heavy", "first_time_organizers"],
     context:
-      "College computer lab, needs power strips, Wi-Fi backup, refreshments",
+      "College computer lab, heavy laptop power & projector setup, working lunch",
   },
   {
     id: "birthday",
     label: "Tight-Budget Birthday",
     story:
-      "40 guests on a home terrace in 5 days flat—strict veg menu, fairy lights, and zero overrun tolerance.",
-    difficultyStamp: "SPRINT · 5D · ₹200/GUEST",
+      "40 guests on an outdoor home terrace in 5 days flat—strict veg dinner, fairy lights, weather backup, and zero overrun.",
+    difficultyStamp: "OUTDOOR · 5D · ₹200/GUEST",
     stampTone: "sprint",
     eventType: "Tight-Budget Birthday",
     daysAhead: 5,
+    startTime: "18:00",
+    durationHours: 4.5,
+    venueSetting: "Outdoor",
     budget: 8000,
     currency: "INR",
     guests: 40,
-    context: "Home terrace evening party, strict vegetarian menu",
+    constraints: ["veg_dietary", "tight_budget"],
+    context: "Home terrace evening celebration with acoustic playlist & veg dinner",
   },
+];
+
+const VENUE_OPTIONS: Array<{
+  value: VenueSetting;
+  label: string;
+  Icon: typeof Building2;
+}> = [
+  { value: "Indoor", label: "Indoor", Icon: Building2 },
+  { value: "Outdoor", label: "Outdoor", Icon: Trees },
+  { value: "Hybrid", label: "Hybrid", Icon: Sparkles },
+];
+
+const CONSTRAINT_CHIPS: Array<{
+  id: EventConstraint;
+  label: string;
+}> = [
+  { id: "veg_dietary", label: "Veg / Dietary" },
+  { id: "tight_budget", label: "Tight Budget" },
+  { id: "av_heavy", label: "AV Heavy" },
+  { id: "first_time_organizers", label: "First-Time Organizers" },
 ];
 
 interface CommandPanelProps {
@@ -145,7 +189,6 @@ export function CommandPanel({
   };
 
   const handleEventTypeChange = (value: string) => {
-    // Clear stale preset context automatically the moment user edits Event Type
     if (isPresetContext) {
       onChange({ ...formState, eventType: value, context: "" }, false);
     } else {
@@ -159,6 +202,14 @@ export function CommandPanel({
 
   const handleClearContext = () => {
     onChange({ ...formState, context: "" }, false);
+  };
+
+  const toggleConstraint = (constraint: EventConstraint) => {
+    const exists = formState.constraints.includes(constraint);
+    const nextConstraints = exists
+      ? formState.constraints.filter((c) => c !== constraint)
+      : [...formState.constraints, constraint];
+    onChange({ ...formState, constraints: nextConstraints });
   };
 
   if (isCollapsed) {
@@ -176,7 +227,13 @@ export function CommandPanel({
             ·
           </span>
           <span className="font-mono tabular-nums text-[14px] text-[#CBD5E1]">
-            {ribbonInput.date}
+            {ribbonInput.date} @ {ribbonInput.startTime} ({ribbonInput.durationHours}h)
+          </span>
+          <span className="text-white/25" aria-hidden="true">
+            ·
+          </span>
+          <span className="text-[13px] font-mono font-semibold px-2 py-0.5 rounded bg-white/10 text-white border border-white/15">
+            {ribbonInput.venueSetting}
           </span>
           <span className="text-white/25" aria-hidden="true">
             ·
@@ -221,7 +278,7 @@ export function CommandPanel({
       className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start"
       aria-labelledby="command-panel-heading"
     >
-      {/* LEFT (7 cols): Playful Bold Hero + 3 Glowing Scenario Cards */}
+      {/* LEFT (7 cols): Bold Hero + 3 One-Click Scenario Cards */}
       <div className="lg:col-span-7 space-y-6">
         <div className="space-y-3.5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-cyan-400/30 text-[#22D3EE] text-xs font-mono font-bold uppercase tracking-wider">
@@ -305,6 +362,11 @@ export function CommandPanel({
                           <span className="font-bold text-[#34D399]">
                             {formatCurrency(preset.budget, preset.currency)}
                           </span>
+                          <span className="text-white/25">·</span>
+                          <span className="inline-flex items-center gap-1 text-[#CBD5E1]">
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                            {preset.startTime} ({preset.durationHours}h · {preset.venueSetting})
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -332,7 +394,7 @@ export function CommandPanel({
         </div>
       </div>
 
-      {/* RIGHT (5 cols): Real Crew Showcase + Custom Event Brief Form */}
+      {/* RIGHT (5 cols): Crew Showcase + Structured Event Brief Form */}
       <div className="lg:col-span-5 space-y-5">
         <div className="tp-glass rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -340,7 +402,7 @@ export function CommandPanel({
               Meet Your Crew
             </h2>
             <span className="text-xs font-mono font-bold text-[#34D399]">
-              LIVE PERSONAS
+              SELF-HOSTED STUDIO
             </span>
           </div>
 
@@ -383,7 +445,7 @@ export function CommandPanel({
               Plan a Custom Event
             </h2>
             <span className="text-xs font-mono font-bold text-[#22D3EE]">
-              INSTANT BRIEF
+              STRUCTURED BRIEF
             </span>
           </div>
 
@@ -451,6 +513,89 @@ export function CommandPanel({
             </div>
           </div>
 
+          {/* Start Time & Duration Hours */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor="event-start-time"
+                className="block text-[13px] font-semibold text-[#CBD5E1] mb-1.5"
+              >
+                Start Time (24h)
+              </label>
+              <input
+                id="event-start-time"
+                type="time"
+                required
+                value={formState.startTime}
+                onChange={(e) =>
+                  onChange({ ...formState, startTime: e.target.value || "10:00" })
+                }
+                className="w-full h-11 px-3 rounded-lg border border-white/15 bg-[#070816]/75 text-[15px] font-mono tabular-nums text-white focus:outline-none focus:border-[#22D3EE] focus:ring-2 focus:ring-cyan-400/20"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="event-duration"
+                className="block text-[13px] font-semibold text-[#CBD5E1] mb-1.5"
+              >
+                Duration (Hours)
+              </label>
+              <input
+                id="event-duration"
+                type="number"
+                required
+                min={0.5}
+                max={24}
+                step={0.5}
+                value={formState.durationHours}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  const clamped = Number.isFinite(val)
+                    ? Math.max(0.5, Math.min(24, Math.round(val * 2) / 2))
+                    : 6;
+                  onChange({ ...formState, durationHours: clamped });
+                }}
+                className="w-full h-11 px-3.5 rounded-lg border border-white/15 bg-[#070816]/75 text-[15px] font-mono tabular-nums text-white focus:outline-none focus:border-[#22D3EE] focus:ring-2 focus:ring-cyan-400/20"
+              />
+            </div>
+          </div>
+
+          {/* Venue Setting */}
+          <div>
+            <span className="block text-[13px] font-semibold text-[#CBD5E1] mb-1.5">
+              Venue Setting
+            </span>
+            <div
+              className="grid grid-cols-3 gap-2"
+              role="group"
+              aria-label="Venue Setting"
+            >
+              {VENUE_OPTIONS.map(({ value, label, Icon }) => {
+                const active = formState.venueSetting === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      onChange({ ...formState, venueSetting: value })
+                    }
+                    className={`tp-press h-10 px-3 rounded-lg border inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold cursor-pointer ${
+                      active
+                        ? "border-[#22D3EE] bg-cyan-400/18 text-white shadow-[0_0_14px_rgba(34,211,238,0.2)]"
+                        : "border-white/15 bg-[#070816]/75 text-[#CBD5E1] hover:border-white/30 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Budget Cap & Currency (INR | USD | EUR) */}
           <div>
             <label
               htmlFor="event-budget"
@@ -463,7 +608,10 @@ export function CommandPanel({
                 aria-label="Currency"
                 value={formState.currency}
                 onChange={(e) =>
-                  onChange({ ...formState, currency: e.target.value })
+                  onChange({
+                    ...formState,
+                    currency: e.target.value as SupportedCurrency,
+                  })
                 }
                 className="h-11 px-3 rounded-l-lg border border-r-0 border-white/15 bg-white/10 text-[13px] font-mono font-bold text-white focus:outline-none focus:border-[#22D3EE]"
               >
@@ -472,6 +620,9 @@ export function CommandPanel({
                 </option>
                 <option value="USD" className="bg-[#070816]">
                   USD ($)
+                </option>
+                <option value="EUR" className="bg-[#070816]">
+                  EUR (€)
                 </option>
               </select>
               <input
@@ -492,6 +643,33 @@ export function CommandPanel({
             </div>
           </div>
 
+          {/* Operational Constraint Toggle Chips */}
+          <div>
+            <span className="block text-[13px] font-semibold text-[#CBD5E1] mb-1.5">
+              Hard Operational Constraints
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {CONSTRAINT_CHIPS.map((chip) => {
+                const active = formState.constraints.includes(chip.id);
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleConstraint(chip.id)}
+                    className={`tp-press px-3 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer ${
+                      active
+                        ? "border-[#34D399] bg-emerald-400/18 text-[#34D399] shadow-[0_0_12px_rgba(52,211,153,0.2)]"
+                        : "border-white/15 bg-white/5 text-[#CBD5E1] hover:border-white/30 hover:text-white"
+                    }`}
+                  >
+                    {active ? `✓ ${chip.label}` : `+ ${chip.label}`}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <label
               htmlFor="event-context"
@@ -505,7 +683,7 @@ export function CommandPanel({
                 type="text"
                 value={formState.context ?? ""}
                 onChange={(e) => handleContextChange(e.target.value)}
-                placeholder="e.g. Outdoor lawn, live music, vegetarian buffet"
+                placeholder="e.g. Rooftop terrace, acoustic set, sponsor booths"
                 className="w-full h-11 pl-3.5 pr-20 rounded-lg border border-white/15 bg-[#070816]/75 text-[15px] text-white placeholder:text-slate-400 focus:outline-none focus:border-[#22D3EE] focus:ring-2 focus:ring-cyan-400/20"
               />
               {formState.context && formState.context.length > 0 && (

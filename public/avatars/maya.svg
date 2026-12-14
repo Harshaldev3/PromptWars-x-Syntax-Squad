@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg-maya" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#062825"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="accent-maya" x1="20" y1="20" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#bg-maya)"/>
+  <circle cx="64" cy="64" r="60" stroke="url(#accent-maya)" stroke-width="2.5" stroke-opacity="0.75"/>
+  <!-- Hair back -->
+  <path d="M36 60C36 36 48 26 64 26C80 26 92 36 92 60V88H36V60Z" fill="#1E1B2E"/>
+  <!-- Shoulders -->
+  <path d="M26 122C26 99 42 88 64 88C86 88 102 99 102 122" fill="#064E3B" stroke="#34D399" stroke-width="1.5" stroke-opacity="0.6"/>
+  <!-- Head -->
+  <circle cx="64" cy="56" r="21" fill="#DDA886"/>
+  <!-- Hair front -->
+  <path d="M43 52C45 38 56 33 66 34C76 35 83 41 85 52C78 44 68 42 58 43C51 44 46 47 43 52Z" fill="#1E1B2E"/>
+  <!-- Eyes -->
+  <circle cx="55" cy="55" r="2.2" fill="#0F172A"/>
+  <circle cx="73" cy="55" r="2.2" fill="#0F172A"/>
+  <!-- Headset mic -->
+  <path d="M42 54C42 42 52 33 64 33C76 33 86 42 86 54" stroke="#34D399" stroke-width="2.5" stroke-linecap="round"/>
+  <rect x="39" y="51" width="5" height="10" rx="2.5" fill="#34D399"/>
+  <path d="M41 61L52 67" stroke="#34D399" stroke-width="2" stroke-linecap="round"/>
+  <!-- Smile -->
+  <path d="M57 66C61 70 67 70 71 66" stroke="#7C2D12" stroke-width="2" stroke-linecap="round"/>
+</svg>

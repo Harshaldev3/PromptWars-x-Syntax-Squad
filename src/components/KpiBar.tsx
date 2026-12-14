@@ -1,11 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
 import { formatCurrency } from "@/lib/export";
 import type {
   AuditIssue,
   AuditReport,
+  BudgetParitySummary,
   ConfidencePillar,
   EventInput,
   EventPlan,
@@ -19,6 +26,7 @@ interface KpiBarProps {
   auditReport: AuditReport | null;
   changesCount: number;
   resolutions?: IssueResolution[];
+  budgetParity?: BudgetParitySummary;
   finalAudit: {
     passed: boolean;
     remainingDeterministicIssues: AuditIssue[];
@@ -34,6 +42,7 @@ export function KpiBar({
   auditReport,
   changesCount,
   resolutions,
+  budgetParity,
   finalAudit,
   onInspectAudit,
 }: KpiBarProps) {
@@ -41,6 +50,9 @@ export function KpiBar({
 
   const allocated = plan.totalBudgetAllocated;
   const withinBudget = allocated <= input.budget;
+  const exactMathMatch = Boolean(
+    budgetParity?.exactCapMatch && budgetParity?.exactPercentParity
+  );
   const utilizationPct = Math.min(
     100,
     Math.round((allocated / Math.max(input.budget, 1)) * 100)
@@ -147,7 +159,7 @@ export function KpiBar({
               type="button"
               onClick={() => setMathOpen((prev) => !prev)}
               aria-expanded={mathOpen}
-              className="tp-press inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#22D3EE] hover:underline cursor-pointer"
+              className="tp-press inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#22D3EE] hover:underline cursor-pointer no-print"
             >
               {mathOpen ? (
                 <ChevronDown className="w-4 h-4" aria-hidden="true" />
@@ -191,16 +203,23 @@ export function KpiBar({
         )}
       </div>
 
-      {/* Card 2: Total Budget */}
+      {/* Card 2: Total Budget + Verified Math Parity Badge */}
       <div className="tp-glass rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-4 hover:-translate-y-0.5 hover:border-cyan-400/40 transition-all">
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-[#CBD5E1]">
               Total Budget
             </h2>
-            <span className="text-[14px] font-mono tabular-nums font-medium text-[#CBD5E1]">
-              of {formatCurrency(input.budget, input.currency)} cap
-            </span>
+            {exactMathMatch ? (
+              <span className="inline-flex items-center gap-1 text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-400/15 text-[#34D399] border border-emerald-400/35">
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>✓ 100% Exact Match</span>
+              </span>
+            ) : (
+              <span className="text-[14px] font-mono tabular-nums font-medium text-[#CBD5E1]">
+                of {formatCurrency(input.budget, input.currency)} cap
+              </span>
+            )}
           </div>
 
           <div
@@ -232,7 +251,7 @@ export function KpiBar({
         </div>
       </div>
 
-      {/* Card 3: Crew Revisions (Consistent Caught vs. Resolved) */}
+      {/* Card 3: Crew Revisions */}
       <div className="tp-glass rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-4 hover:-translate-y-0.5 hover:border-cyan-400/40 transition-all">
         <div className="space-y-2">
           <h2 className="text-base font-semibold text-[#CBD5E1]">
@@ -251,7 +270,7 @@ export function KpiBar({
         <button
           type="button"
           onClick={onInspectAudit}
-          className="tp-press inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#22D3EE] hover:underline cursor-pointer self-start"
+          className="tp-press inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#22D3EE] hover:underline cursor-pointer self-start no-print"
         >
           <span>Inspect Redline Audit</span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />

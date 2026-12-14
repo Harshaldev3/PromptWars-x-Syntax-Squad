@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, GitCompare } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, GitCompare } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { formatCurrency } from "@/lib/export";
 import type {
   AuditIssue,
   AuditReport,
+  BeforeAfterDiffItem,
   EventInput,
   EventPlan,
   IssueResolution,
@@ -19,6 +20,9 @@ interface AuditDiffTabProps {
   auditReport: AuditReport | null;
   changesMade: string[];
   resolutions?: IssueResolution[];
+  beforeAfterDiff?: BeforeAfterDiffItem[];
+  crisisDiff?: BeforeAfterDiffItem[];
+  crisisTitle?: string;
   finalAudit: {
     passed: boolean;
     remainingDeterministicIssues: AuditIssue[];
@@ -35,6 +39,9 @@ export function AuditDiffTab({
   auditReport,
   changesMade,
   resolutions,
+  beforeAfterDiff,
+  crisisDiff,
+  crisisTitle,
   finalAudit,
 }: AuditDiffTabProps) {
   const [viewMode, setViewMode] = useState<DiffViewMode>("redline");
@@ -59,6 +66,76 @@ export function AuditDiffTab({
 
   return (
     <div className="space-y-5">
+      {/* Before vs. After Impact Cards (Agent Revision + Crisis Rebalance) */}
+      {((crisisDiff && crisisDiff.length > 0) ||
+        (beforeAfterDiff && beforeAfterDiff.length > 0)) && (
+        <div className="space-y-4">
+          {crisisDiff && crisisDiff.length > 0 && (
+            <div className="tp-glass-nested rounded-2xl p-4 sm:p-5 border border-rose-400/45 bg-rose-950/20 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#FB7185]">
+                  Crisis Rebalance Impact · {crisisTitle || "Live Shock"}
+                </span>
+                <span className="text-xs font-mono font-semibold text-white">
+                  Pre-Crisis vs. Shock-Verified
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {crisisDiff.map((card) => (
+                  <div
+                    key={`crisis-${card.metric}`}
+                    className="rounded-xl bg-[#070816]/75 border border-rose-400/30 p-3.5 space-y-1.5"
+                  >
+                    <div className="text-xs font-mono font-bold uppercase text-[#CBD5E1]">
+                      {card.metric}
+                    </div>
+                    <div className="text-[13px] font-mono text-[#FB7185] line-through">
+                      {card.draftValue}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[14px] font-mono font-bold text-[#34D399]">
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{card.finalValue}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {beforeAfterDiff && beforeAfterDiff.length > 0 && (
+            <div className="tp-glass-nested rounded-2xl p-4 sm:p-5 border border-cyan-400/30 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#22D3EE]">
+                  Before vs. After Impact Cards (Draft 1 → Verified)
+                </span>
+                <span className="text-xs font-mono font-semibold text-[#34D399]">
+                  {beforeAfterDiff.length} Verified Deltas
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {beforeAfterDiff.map((card) => (
+                  <div
+                    key={card.metric}
+                    className="rounded-xl bg-[#070816]/75 border border-white/15 p-3.5 space-y-1.5"
+                  >
+                    <div className="text-xs font-mono font-bold uppercase text-[#CBD5E1]">
+                      {card.metric}
+                    </div>
+                    <div className="text-[13px] font-mono text-rose-300/90">
+                      Before: {card.draftValue}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[14px] font-mono font-bold text-[#34D399]">
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{card.finalValue}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="tp-glass-nested rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <GitCompare className="w-5 h-5 text-[#FB7185]" aria-hidden="true" />
@@ -229,7 +306,7 @@ export function AuditDiffTab({
                             : "bg-amber-400/12 text-amber-300 border-amber-400/35"
                         }`}
                       >
-                        {item.severity}
+                        {item.severity === "critical" ? "CRITICAL" : "ADVISORY"}
                       </span>
                       <span
                         className={`text-[13px] font-mono font-semibold px-2.5 py-0.5 rounded border ${
@@ -318,43 +395,24 @@ export function AuditDiffTab({
                     );
                   })
                 )}
-
-                {extraChanges.map((extra, idx) => (
-                  <li
-                    key={`extra-${idx}`}
-                    className="p-4 sm:p-5 flex items-start gap-2.5 text-[14px] text-[#CBD5E1] border-l-4 border-l-cyan-400/60 bg-cyan-500/5"
-                  >
-                    <CheckCircle2
-                      className="w-4 h-4 text-[#22D3EE] shrink-0 mt-0.5"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      <strong className="text-[#22D3EE]">Extra Polish:</strong>{" "}
-                      {extra}
-                    </span>
-                  </li>
-                ))}
               </ul>
             </div>
 
-            <div className="tp-glass-nested rounded-2xl p-5">
-              <div className="text-xs font-mono uppercase tracking-wider font-bold text-[#CBD5E1]">
-                Post-Revision Deterministic Gate
-              </div>
-              {finalAudit.remainingDeterministicIssues.length === 0 ? (
-                <p className="mt-2 text-[15px] font-semibold text-[#34D399] flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  All budget, contingency, overlap, date, and completeness
-                  checks passed (0 remaining issues).
-                </p>
-              ) : (
-                <ul className="mt-2 space-y-1.5 text-[14px] text-amber-300 font-medium">
-                  {finalAudit.remainingDeterministicIssues.map((rem) => (
-                    <li key={rem.id}>• {rem.issue}</li>
+            {extraChanges.length > 0 && (
+              <div className="tp-glass-nested rounded-2xl p-4 space-y-2">
+                <div className="text-xs font-mono font-bold uppercase tracking-wider text-[#22D3EE]">
+                  Proactive Guardrail Polish (+{extraChanges.length})
+                </div>
+                <ul className="space-y-1.5 text-[14px] text-[#CBD5E1]">
+                  {extraChanges.map((change, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span className="text-[#34D399] font-bold">+</span>
+                      <span>{change}</span>
+                    </li>
                   ))}
                 </ul>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1,7 +1,7 @@
 "use client";
 
-import { Code2, Plus } from "lucide-react";
-import type { StreamStage } from "@/lib/types";
+import { Code2, Cpu, Plus, Sparkles } from "lucide-react";
+import type { EngineMode, StreamStage } from "@/lib/types";
 
 interface HeaderBarProps {
   stage: StreamStage | "idle";
@@ -10,6 +10,7 @@ interface HeaderBarProps {
   elapsedMs: number;
   hasPlan: boolean;
   isVerified: boolean;
+  engineMode: EngineMode | null;
   onReset: () => void;
   onOpenPromptBlueprint: () => void;
 }
@@ -33,8 +34,8 @@ const STAGE_BEACON: Record<
     dotClass: "bg-[#34D399] shadow-[0_0_10px_#34D399] animate-pulse",
     pillClass: "bg-emerald-400/12 text-[#34D399] border-emerald-400/35",
   },
-  devils_advocate: {
-    label: "Vikram · Tearing Into Draft",
+  advocate_audit: {
+    label: "Vikram · Auditing Draft",
     dotClass: "bg-[#FF2E63] shadow-[0_0_10px_#FF2E63] animate-pulse",
     pillClass: "bg-rose-500/15 text-[#FB7185] border-rose-400/40",
   },
@@ -43,7 +44,7 @@ const STAGE_BEACON: Record<
     dotClass: "bg-[#34D399] shadow-[0_0_10px_#34D399] animate-pulse",
     pillClass: "bg-emerald-400/12 text-[#34D399] border-emerald-400/35",
   },
-  complete: {
+  verified: {
     label: "Crew Verified · Ready",
     dotClass: "bg-[#00FFA3] shadow-[0_0_10px_#00FFA3]",
     pillClass: "bg-emerald-400/12 text-[#34D399] border-emerald-400/35",
@@ -62,6 +63,7 @@ export function HeaderBar({
   elapsedMs,
   hasPlan,
   isVerified,
+  engineMode,
   onReset,
   onOpenPromptBlueprint,
 }: HeaderBarProps) {
@@ -72,7 +74,7 @@ export function HeaderBar({
       dotClass: "bg-[#FF2E63] shadow-[0_0_12px_#FF2E63] animate-pulse",
       pillClass: "bg-rose-500/25 text-white border-rose-400/60",
     };
-  } else if (stage === "complete" && !isVerified) {
+  } else if (stage === "verified" && !isVerified) {
     beacon = {
       label: "Needs Human Approval",
       dotClass: "bg-amber-400",
@@ -81,7 +83,7 @@ export function HeaderBar({
   }
 
   return (
-    <header className="sticky top-0 z-30 bg-[#070816]/75 backdrop-blur-xl border-b border-white/15 text-white">
+    <header className="sticky top-0 z-30 bg-[#070816]/75 backdrop-blur-xl border-b border-white/15 text-white no-print">
       <div className="max-w-[1560px] mx-auto px-6 lg:px-10 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <div
@@ -100,6 +102,32 @@ export function HeaderBar({
               Aurora Studio
             </span>
           </div>
+
+          {engineMode && (
+            <span
+              className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-mono font-semibold ${
+                engineMode === "live-gemini"
+                  ? "bg-cyan-400/10 border-cyan-400/30 text-[#22D3EE]"
+                  : "bg-amber-400/12 border-amber-400/35 text-amber-200"
+              }`}
+              title={
+                engineMode === "live-gemini"
+                  ? "Generated using Live Google Gemini AI"
+                  : "Generated using Deterministic Demo Fallback Engine"
+              }
+            >
+              {engineMode === "live-gemini" ? (
+                <Sparkles className="w-3 h-3" aria-hidden="true" />
+              ) : (
+                <Cpu className="w-3 h-3" aria-hidden="true" />
+              )}
+              <span>
+                {engineMode === "live-gemini"
+                  ? "Live Gemini AI"
+                  : "Demo Fallback Engine"}
+              </span>
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5">

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Code2, ShieldCheck, X } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AGENT_SYSTEM_INSTRUCTIONS } from "@/lib/prompts";
 
 interface PromptInspectorModalProps {
   open: boolean;
@@ -24,13 +25,12 @@ const TAB_CONTENT: Record<
   mastermind: {
     title: "Stage 01 · Aarav (Mastermind — Event Director)",
     subtitle:
-      "Computes lead-time pressure, per-guest economics, and locks Primary Identity Rule so eventType is never polluted by stale context.",
+      "Locks timeline bounds (startTime + durationHours), venue setting rules, meal windows, and per-guest economics.",
     modelBadge: "gemini-3.5-flash-lite · ThinkingLevel.MINIMAL · temp 0.3",
-    systemPrompt: `PRIMARY IDENTITY RULE: eventType is the PRIMARY identity of this event. Every schedule block, budget category, and checklist item MUST authentically belong to eventType. Ignore leftover or contradictory context notes.
-Analyze daysUntilEvent, budgetPerGuest, and eventScale. Output hardConstraints + taskAssignments for schedule, budget, and checklist.`,
+    systemPrompt: AGENT_SYSTEM_INSTRUCTIONS.mastermind,
     contractJson: `{
   "eventSummary": "string",
-  "hardConstraints": ["Total <= budget cap", "5%+ contingency", "0 overlaps"],
+  "hardConstraints": ["Exact budget == cap", "Reserve >= 5% (10% Outdoor)", "5-min timestamps, 0 overlaps"],
   "budgetStrategy": "string",
   "taskAssignments": [
     {
@@ -45,10 +45,9 @@ Analyze daysUntilEvent, budgetPerGuest, and eventScale. Output hardConstraints +
   workhorse: {
     title: "Stage 02 & 04 · Maya (Workhorse — Lead Producer)",
     subtitle:
-      "Executes Aarav's brief into a draft EventPlan, then enters Revision Mode to resolve every ticket from Vikram.",
+      "Executes Aarav's brief into Draft 1, then enters Revision Mode to patch Vikram's tickets and emit beforeAfterDiff[].",
     modelBadge: "gemini-3.5-flash-lite · temp 0.35 (draft) / 0.2 (revision)",
-    systemPrompt: `Draft Mode: Translate MastermindBrief into 6–10 non-overlapping 24h HH:MM schedule blocks, 6–9 positive-cost budget items (<= cap, >= 5% reserve), and 8–12 checklist tasks within [todayDate, eventDate].
-Revision Mode: Resolve EVERY critical and warning ticket raised by the Deterministic Validator and Devil's Advocate. Return revised EventPlan + changesMade[].`,
+    systemPrompt: `[DRAFT MODE]\n${AGENT_SYSTEM_INSTRUCTIONS.workhorseDraft}\n\n[REVISION MODE]\n${AGENT_SYSTEM_INSTRUCTIONS.workhorseRevision}`,
     contractJson: `{
   "plan": {
     "title": "string",
@@ -58,27 +57,25 @@ Revision Mode: Resolve EVERY critical and warning ticket raised by the Determini
     "checklist": [{ "id", "task", "phase", "dueDate", "owner", "priority" }],
     "totalBudgetAllocated": number
   },
-  "changesMade": ["string (every fix applied)"]
+  "changesMade": ["string"],
+  "resolutions": [{ "issueId": "ISS-01", "status": "RESOLVED | NEEDS REVIEW", "actionTaken": "string" }],
+  "beforeAfterDiff": [{ "metric": "string", "draftValue": "string", "finalValue": "string" }]
 }`,
   },
   advocate: {
     title: "Stage 03 · Vikram (Devil's Advocate — Risk Hawk)",
     subtitle:
-      "Merges 100% of deterministic code violations with 2–4 real-world operational flaws and bounces concrete fix tickets back to Maya.",
+      "Combines 100% of deterministic code violations with real-world operational flaws tagged CRITICAL vs ADVISORY.",
     modelBadge: "gemini-3.5-flash-lite (fallback: gemini-3.8-flash LOW) · temp 0.25",
-    systemPrompt: `Preserve ALL deterministicIssues verbatim (source: "deterministic") and uncover 2–4 real-world operational failures:
-• Unrealistic per-guest catering/venue pricing
-• Missing setup/teardown buffers or congested registration windows
-• Forgotten AV/power backup, Wi-Fi capacity, permits, or first-aid
-• Tight checklist lead times. Emit actionable fixInstruction tickets.`,
+    systemPrompt: AGENT_SYSTEM_INSTRUCTIONS.advocate,
     contractJson: `{
   "passed": false,
   "score": 0..100,
   "verdict": "string",
   "issues": [
     {
-      "id": "string",
-      "severity": "critical | warning",
+      "id": "ISS-01",
+      "severity": "critical | advisory",
       "area": "schedule | budget | checklist",
       "source": "deterministic | devils-advocate",
       "issue": "string",
@@ -90,19 +87,21 @@ Revision Mode: Resolve EVERY critical and warning ticket raised by the Determini
   deterministic: {
     title: "Pure TypeScript Validator & Auto-Repair Gate",
     subtitle:
-      "Zero-LLM deterministic audit engine running before Vikram AND again after Maya's final revision.",
+      "Zero-LLM deterministic audit engine snapping 5-min timestamps, anchoring windows, and guaranteeing exact 100% budget math.",
     modelBadge: "Pure Deterministic Code · src/lib/validator.ts · 0ms",
-    systemPrompt: `1. Budget Overflow (critical): exact sum(budget.estimatedCost) <= input.budget.
-2. Positive Costs (critical): reject <= 0 or NaN line items.
-3. Contingency Reserve (warning): >= 5% of input.budget in contingency/reserve/buffer.
-4. Schedule Overlaps (critical): strict 24h HH:MM, end > start, zero overlapping ranges.
-5. Checklist Date Bounds (critical): real ISO calendar date in [todayDate, input.date].
-6. Post-Revision Auto-Repair (enforceZeroOverlapsAndMath): shifts overlaps forward preserving duration, clamps out-of-range dates, and trims proportional cap excess.`,
+    systemPrompt: `1. Clean 5-Minute Timestamps: snap every startTime/endTime to 5-min increments (10:00, 10:25, 12:30).
+2. Strict Window & Zero Overlaps/Gaps: pack main schedule inside [startTime, startTime + durationHours] (optional T-45m Setup buffer before startTime).
+3. Exact 100% Budget Parity: integer budget sums == exact cap; category & line percentages sum to exact 100% via Largest Remainder method.
+4. Hard Rule Checks: meal/refreshment slot if crossing 12:30-14:00 or 19:30-21:30; Outdoor requires weather backup + >=10% reserve; veg_dietary / av_heavy checklist verification.`,
     contractJson: `enforceZeroOverlapsAndMath(input, plan, todayDate) -> {
-  plan: EventPlan,        // 0 overlaps, exact totalBudgetAllocated, clamped dates
+  plan: EventPlan,        // 5-min snapped, 0 overlaps/gaps, exact cap
   autoRepairs: string[]   // appended transparently to changesMade[]
 }
-runDeterministicAudit(input, plan, todayDate) -> AuditIssue[]`,
+verifyExactBudgetParity(input, budget) -> {
+  exactCapMatch: boolean,
+  exactPercentParity: boolean, // largest-remainder sum === 100
+  categoryShares: Array<{ category, amount, sharePct }>
+}`,
   },
 };
 
@@ -141,7 +140,7 @@ export function PromptInspectorModal({
           <div>
             <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#22D3EE]">
               <Code2 className="w-4 h-4" aria-hidden="true" />
-              <span>Multi-Agent Architecture &amp; Contracts</span>
+              <span>Multi-Agent Architecture &amp; Live System Prompts</span>
             </div>
             <h2
               id="prompt-blueprint-title"
@@ -150,8 +149,8 @@ export function PromptInspectorModal({
               Prompt Blueprint
             </h2>
             <p className="text-[15px] text-[#CBD5E1] mt-1">
-              Inspect the 4-stage adversarial state machine, JSON contracts, and
-              deterministic code checks powering TrioPlan.
+              Dynamically bound to the live system instructions, JSON contracts,
+              and deterministic validator powering TrioPlan.
             </p>
           </div>
 
@@ -197,7 +196,7 @@ export function PromptInspectorModal({
                 03 · Vikram + TS
               </div>
               <div className="text-sm font-semibold text-white">
-                Reject &amp; Ticket
+                Audit &amp; Ticket
               </div>
             </div>
           </div>
@@ -209,10 +208,10 @@ export function PromptInspectorModal({
             />
             <div className="min-w-0">
               <div className="text-xs font-mono font-bold uppercase text-[#34D399]">
-                04 · Maya + Gate
+                04–05 · Verified
               </div>
               <div className="text-sm font-semibold text-white">
-                Patch &amp; Verify
+                Patch &amp; Math Gate
               </div>
             </div>
           </div>
@@ -268,7 +267,7 @@ export function PromptInspectorModal({
             <div className="tp-glass-nested rounded-xl p-4 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[#CBD5E1]">
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>System Instruction &amp; Rules</span>
+                <span>Exact System Instruction</span>
               </div>
               <pre className="text-[13px] font-mono text-white whitespace-pre-wrap leading-relaxed">
                 {current.systemPrompt}

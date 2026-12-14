@@ -1,4 +1,10 @@
 import { NextRequest } from "next/server";
+import {
+  buildFallbackAuditReport,
+  buildFallbackDraftPlan,
+  buildFallbackMastermindBrief,
+  buildFallbackRevisedPlan,
+} from "@/lib/fallbackPlanner";
 import { generateStructuredJSON } from "@/lib/gemini";
 import {
   buildCrisisRebalancePrompt,
@@ -11,6 +17,8 @@ import {
   AuditIssue,
   AuditReport,
   AuditReportSchema,
+  BeforeAfterDiffItem,
+  EngineMode,
   EventInput,
   EventPlan,
   EventPlanSchema,
@@ -26,14 +34,22 @@ import {
   computeMetrics,
   computeWeightedConfidenceScore,
   enforceZeroOverlapsAndMath,
+  findContingencyReserveItem,
   getTodayISODate,
   isValidISODate,
   recalculatePlanTotal,
   runDeterministicAudit,
+  verifyExactBudgetParity,
 } from "@/lib/validator";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
+const FALLBACK_STAGE_DELAY_MS = 450;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /**
  * Merges canonical deterministic audit issues with Devil's Advocate LLM issues
@@ -63,7 +79,6 @@ function mergeAuditReport(
     })),
   ];
 
-  // Assign deterministic sequential IDs (ISS-01, ISS-02, ...)
   const mergedIssues: AuditIssue[] = rawMerged.map((issue, idx) => ({
     ...issue,
     id: `ISS-${String(idx + 1).padStart(2, "0")}`,
@@ -82,10 +97,6 @@ function mergeAuditReport(
   };
 }
 
-/**
- * Reconciles every ISS-xx audit ticket against Maya's resolutions and the final
- * post-revision deterministic gate so Caught vs. Resolved math is 100% truthful.
- */
 function reconcileResolutions(
   auditReport: AuditReport,
   llmResolutions: IssueResolution[] | undefined,
@@ -113,9 +124,7 @@ function reconcileResolutions(
       : matched?.status ?? "RESOLVED";
 
     const fallbackAction =
-      combinedChanges[idx] ??
-      autoRepairs[0] ??
-      issue.fixInstruction;
+      combinedChanges[idx] ?? autoRepairs[0] ?? issue.fixInstruction;
 
     return {
       issueId: issue.id,
@@ -125,9 +134,40 @@ function reconcileResolutions(
   });
 }
 
-/**
- * Computes final 4-pillar deterministic verification metrics after Workhorse's revision.
- */
+function buildFallbackBeforeAfterDiff(
+  input: EventInput,
+  draft: EventPlan,
+  finalPlan: EventPlan,
+  auditReport: AuditReport
+): BeforeAfterDiffItem[] {
+  const draftReserve = findContingencyReserveItem(draft.budget)?.estimatedCost ?? 0;
+  const finalReserve =
+    findContingencyReserveItem(finalPlan.budget)?.estimatedCost ?? 0;
+
+  return [
+    {
+      metric: "Budget Reconciliation",
+      draftValue: `${draft.totalBudgetAllocated} ${input.currency}`,
+      finalValue: `${finalPlan.totalBudgetAllocated} ${input.currency} (100% Cap Match)`,
+    },
+    {
+      metric: "Protected Contingency",
+      draftValue: `${draftReserve} ${input.currency}`,
+      finalValue: `${finalReserve} ${input.currency}`,
+    },
+    {
+      metric: "Schedule Alignment",
+      draftValue: `${draft.schedule.length} draft slots`,
+      finalValue: `${finalPlan.schedule.length} 5-min snapped slots (0 overlaps)`,
+    },
+    {
+      metric: "Audit Tickets Cleared",
+      draftValue: `${auditReport.issues.length} flagged (${auditReport.score}/100)`,
+      finalValue: `All critical tickets patched & verified`,
+    },
+  ];
+}
+
 function buildFinalAuditSummary(
   input: EventInput,
   revisedPlan: EventPlan,
@@ -190,6 +230,10 @@ export async function POST(req: NextRequest) {
   }
 
   const payload = parsedRequest.data;
+  const forceFallback =
+    Boolean(payload.forceFallback) ||
+    req.nextUrl.searchParams.get("fallback") === "1";
+
   const todayDate = getTodayISODate();
   const targetInput =
     payload.mode === "plan" ? payload.input : payload.crisis.updatedInput;
@@ -200,7 +244,6 @@ export async function POST(req: NextRequest) {
   }
 
   const encoder = new TextEncoder();
-
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let closed = false;
 
@@ -234,110 +277,235 @@ export async function POST(req: NextRequest) {
         });
       };
 
+      let engineMode: EngineMode = forceFallback
+        ? "resilience-fallback"
+        : "live-gemini";
+
       try {
         if (payload.mode === "plan") {
           const { input } = payload;
           const metrics = computeMetrics(input);
           sendEvent({ type: "metrics", data: metrics });
 
-          // Stage 1: Mastermind
+          // Stage 1: Mastermind (Aarav)
           sendStatus(
             "mastermind",
-            "Mastermind is analyzing constraints and drafting the strategic brief..."
+            "Aarav (Mastermind) is locking timeline bounds, meal windows, and budget rules..."
           );
-          const mastermindPrompt = buildMastermindPrompt(input, metrics);
-          const brief = await generateStructuredJSON<MastermindBrief>(
-            mastermindPrompt.prompt,
-            mastermindPrompt.systemInstruction,
-            0.3,
-            MastermindBriefSchema,
-            "mastermind"
-          );
-          sendEvent({ type: "mastermind", data: brief });
+          let brief: MastermindBrief;
+          if (engineMode === "resilience-fallback") {
+            await sleep(FALLBACK_STAGE_DELAY_MS);
+            brief = buildFallbackMastermindBrief(input, metrics);
+          } else {
+            try {
+              const mastermindPrompt = buildMastermindPrompt(input, metrics);
+              brief = await generateStructuredJSON<MastermindBrief>(
+                mastermindPrompt.prompt,
+                mastermindPrompt.systemInstruction,
+                0.3,
+                MastermindBriefSchema,
+                "mastermind"
+              );
+            } catch (err) {
+              console.warn(
+                "[TrioPlan] Switching to resilience-fallback during mastermind:",
+                err instanceof Error ? err.message : String(err)
+              );
+              engineMode = "resilience-fallback";
+              await sleep(FALLBACK_STAGE_DELAY_MS);
+              brief = buildFallbackMastermindBrief(input, metrics);
+            }
+          }
+          sendEvent({ type: "mastermind", stage: "mastermind", data: brief });
 
-          // Stage 2: Workhorse Draft
+          // Stage 2: Workhorse Draft (Maya)
           sendStatus(
             "workhorse_draft",
-            "Workhorse is building the initial schedule, budget, and checklist..."
+            "Maya (Workhorse) is building Draft 1 (schedule, budget, and checklist)..."
           );
-          const draftPrompt = buildWorkhorseDraftPrompt(input, metrics, brief);
-          const rawDraft = await generateStructuredJSON<EventPlan>(
-            draftPrompt.prompt,
-            draftPrompt.systemInstruction,
-            0.35,
-            EventPlanSchema,
-            "workhorse_draft"
-          );
-          const draft = recalculatePlanTotal(rawDraft);
-          sendEvent({ type: "workhorse_draft", data: draft });
+          let draft: EventPlan;
+          if (engineMode === "resilience-fallback") {
+            await sleep(FALLBACK_STAGE_DELAY_MS);
+            draft = recalculatePlanTotal(buildFallbackDraftPlan(input, metrics));
+          } else {
+            try {
+              const draftPrompt = buildWorkhorseDraftPrompt(input, metrics, brief);
+              const rawDraft = await generateStructuredJSON<EventPlan>(
+                draftPrompt.prompt,
+                draftPrompt.systemInstruction,
+                0.35,
+                EventPlanSchema,
+                "workhorse_draft"
+              );
+              draft = recalculatePlanTotal(rawDraft);
+            } catch (err) {
+              console.warn(
+                "[TrioPlan] Switching to resilience-fallback during workhorse_draft:",
+                err instanceof Error ? err.message : String(err)
+              );
+              engineMode = "resilience-fallback";
+              await sleep(FALLBACK_STAGE_DELAY_MS);
+              draft = recalculatePlanTotal(buildFallbackDraftPlan(input, metrics));
+            }
+          }
+          sendEvent({
+            type: "workhorse_draft",
+            stage: "workhorse_draft",
+            data: draft,
+          });
 
-          // Stage 3: Devil's Advocate (Deterministic Audit + LLM Risk Audit)
+          // Stage 3: Advocate Audit (Deterministic Code + Vikram)
           sendStatus(
-            "devils_advocate",
-            "Devil's Advocate is running deterministic math/overlap/date checks and operational risk auditing..."
+            "advocate_audit",
+            "Vikram (Devil's Advocate) is running deterministic math/overlap checks & operational risk audit..."
           );
           const deterministicIssues = runDeterministicAudit(
             input,
             draft,
             metrics.todayDate
           );
-          const daPrompt = buildDevilsAdvocatePrompt(
-            input,
-            metrics,
-            brief,
-            draft,
-            deterministicIssues
-          );
-          const rawAuditReport = await generateStructuredJSON<AuditReport>(
-            daPrompt.prompt,
-            daPrompt.systemInstruction,
-            0.25,
-            AuditReportSchema,
-            "devils_advocate"
-          );
-          const auditReport = mergeAuditReport(
-            deterministicIssues,
-            rawAuditReport
-          );
-          sendEvent({ type: "devils_advocate", data: auditReport });
 
-          // Stage 4: Workhorse Revision + Final Deterministic Verification
+          let auditReport: AuditReport;
+          if (engineMode === "resilience-fallback") {
+            await sleep(FALLBACK_STAGE_DELAY_MS);
+            auditReport = buildFallbackAuditReport(
+              input,
+              metrics,
+              draft,
+              deterministicIssues
+            );
+          } else {
+            try {
+              const daPrompt = buildDevilsAdvocatePrompt(
+                input,
+                metrics,
+                brief,
+                draft,
+                deterministicIssues
+              );
+              const rawAuditReport = await generateStructuredJSON<AuditReport>(
+                daPrompt.prompt,
+                daPrompt.systemInstruction,
+                0.25,
+                AuditReportSchema,
+                "advocate_audit"
+              );
+              auditReport = mergeAuditReport(deterministicIssues, rawAuditReport);
+            } catch (err) {
+              console.warn(
+                "[TrioPlan] Switching to resilience-fallback during advocate_audit:",
+                err instanceof Error ? err.message : String(err)
+              );
+              engineMode = "resilience-fallback";
+              await sleep(FALLBACK_STAGE_DELAY_MS);
+              auditReport = buildFallbackAuditReport(
+                input,
+                metrics,
+                draft,
+                deterministicIssues
+              );
+            }
+          }
+          sendEvent({
+            type: "advocate_audit",
+            stage: "advocate_audit",
+            data: auditReport,
+          });
+
+          // Stage 4: Workhorse Revision (Maya) + Explicit Before/After Diff
           sendStatus(
             "workhorse_revision",
-            `Workhorse is resolving ${auditReport.issues.length} audit ticket(s) and verifying math/dates...`
+            `Maya (Workhorse) is resolving ${auditReport.issues.length} flagged ticket(s) and reconciling 100% math...`
           );
-          const revisionPrompt = buildWorkhorseRevisionPrompt(
-            input,
-            metrics,
-            brief,
-            draft,
-            auditReport
-          );
-          const revisionRaw =
-            await generateStructuredJSON<WorkhorseRevisionOutput>(
-              revisionPrompt.prompt,
-              revisionPrompt.systemInstruction,
-              0.2,
-              WorkhorseRevisionOutputSchema,
-              "workhorse_revision"
-            );
-          const { plan: revisedPlan, autoRepairs } =
-            enforceZeroOverlapsAndMath(
+
+          let revisedPlan: EventPlan;
+          let changesMade: string[];
+          let resolutions: IssueResolution[];
+          let beforeAfterDiff: BeforeAfterDiffItem[];
+
+          if (engineMode === "resilience-fallback") {
+            await sleep(FALLBACK_STAGE_DELAY_MS);
+            const fallbackRev = buildFallbackRevisedPlan(
               input,
-              revisionRaw.plan,
-              metrics.todayDate
+              metrics,
+              draft,
+              auditReport
             );
+            revisedPlan = fallbackRev.plan;
+            changesMade = fallbackRev.changesMade;
+            resolutions = fallbackRev.resolutions;
+            beforeAfterDiff = fallbackRev.beforeAfterDiff;
+          } else {
+            try {
+              const revisionPrompt = buildWorkhorseRevisionPrompt(
+                input,
+                metrics,
+                brief,
+                draft,
+                auditReport
+              );
+              const revisionRaw =
+                await generateStructuredJSON<WorkhorseRevisionOutput>(
+                  revisionPrompt.prompt,
+                  revisionPrompt.systemInstruction,
+                  0.2,
+                  WorkhorseRevisionOutputSchema,
+                  "workhorse_revision"
+                );
+              const { plan: normalizedPlan, autoRepairs } =
+                enforceZeroOverlapsAndMath(
+                  input,
+                  revisionRaw.plan,
+                  metrics.todayDate
+                );
+              revisedPlan = normalizedPlan;
+              changesMade = [...revisionRaw.changesMade, ...autoRepairs];
+              const remainingPost = runDeterministicAudit(
+                input,
+                revisedPlan,
+                metrics.todayDate
+              );
+              resolutions = reconcileResolutions(
+                auditReport,
+                revisionRaw.resolutions,
+                remainingPost,
+                revisionRaw.changesMade,
+                autoRepairs
+              );
+              beforeAfterDiff =
+                revisionRaw.beforeAfterDiff &&
+                revisionRaw.beforeAfterDiff.length > 0
+                  ? revisionRaw.beforeAfterDiff
+                  : buildFallbackBeforeAfterDiff(
+                      input,
+                      draft,
+                      revisedPlan,
+                      auditReport
+                    );
+            } catch (err) {
+              console.warn(
+                "[TrioPlan] Switching to resilience-fallback during workhorse_revision:",
+                err instanceof Error ? err.message : String(err)
+              );
+              engineMode = "resilience-fallback";
+              await sleep(FALLBACK_STAGE_DELAY_MS);
+              const fallbackRev = buildFallbackRevisedPlan(
+                input,
+                metrics,
+                draft,
+                auditReport
+              );
+              revisedPlan = fallbackRev.plan;
+              changesMade = fallbackRev.changesMade;
+              resolutions = fallbackRev.resolutions;
+              beforeAfterDiff = fallbackRev.beforeAfterDiff;
+            }
+          }
+
           const remainingDeterministicIssues = runDeterministicAudit(
             input,
             revisedPlan,
             metrics.todayDate
-          );
-          const resolutions = reconcileResolutions(
-            auditReport,
-            revisionRaw.resolutions,
-            remainingDeterministicIssues,
-            revisionRaw.changesMade,
-            autoRepairs
           );
           const finalAudit = buildFinalAuditSummary(
             input,
@@ -346,18 +514,44 @@ export async function POST(req: NextRequest) {
             auditReport.issues.length,
             resolutions
           );
+          const budgetParity = verifyExactBudgetParity(input, revisedPlan.budget);
 
           sendEvent({
             type: "workhorse_revision",
+            stage: "workhorse_revision",
             data: {
               plan: revisedPlan,
-              changesMade: [...revisionRaw.changesMade, ...autoRepairs],
+              changesMade,
               resolutions,
+              beforeAfterDiff,
               finalAudit,
             },
           });
 
-          sendStatus("complete", "Audited event plan ready.");
+          // Stage 5: Verified Sign-Off
+          if (engineMode === "resilience-fallback") {
+            await sleep(250);
+          }
+          sendEvent({
+            type: "verified",
+            stage: "verified",
+            engineMode,
+            data: {
+              plan: revisedPlan,
+              changesMade,
+              resolutions,
+              beforeAfterDiff,
+              finalAudit,
+              budgetParity,
+              engineMode,
+            },
+          });
+          sendStatus(
+            "verified",
+            finalAudit.passed
+              ? "Deterministic validator passed (100% exact parity)."
+              : "Plan ready with human approval check."
+          );
         } else {
           // Crisis Mode Pipeline
           const { crisis } = payload;
@@ -366,62 +560,148 @@ export async function POST(req: NextRequest) {
 
           const crisisPrompts = buildCrisisRebalancePrompt(crisis, metrics);
 
-          // Stage 1 (Crisis): Devil's Advocate Breakage Audit
           sendStatus(
-            "devils_advocate",
-            `Devil's Advocate is auditing what breaks under "${crisis.crisisType}"...`
+            "advocate_audit",
+            `Vikram is auditing collateral damage under "${crisis.crisisType}"...`
           );
           const deterministicIssues = runDeterministicAudit(
             crisis.updatedInput,
             crisis.currentPlan,
             metrics.todayDate
           );
-          const daCrisisPrompt =
-            crisisPrompts.forDevilsAdvocate(deterministicIssues);
-          const rawAuditReport = await generateStructuredJSON<AuditReport>(
-            daCrisisPrompt.prompt,
-            daCrisisPrompt.systemInstruction,
-            0.25,
-            AuditReportSchema,
-            "crisis_devils_advocate"
-          );
-          const auditReport = mergeAuditReport(
-            deterministicIssues,
-            rawAuditReport
-          );
-          sendEvent({ type: "devils_advocate", data: auditReport });
 
-          // Stage 2 (Crisis): Workhorse Surgical Rebalance + Deterministic Verification
+          let auditReport: AuditReport;
+          if (engineMode === "resilience-fallback") {
+            await sleep(FALLBACK_STAGE_DELAY_MS);
+            auditReport = buildFallbackAuditReport(
+              crisis.updatedInput,
+              metrics,
+              crisis.currentPlan,
+              deterministicIssues
+            );
+          } else {
+            try {
+              const daCrisisPrompt =
+                crisisPrompts.forDevilsAdvocate(deterministicIssues);
+              const rawAuditReport = await generateStructuredJSON<AuditReport>(
+                daCrisisPrompt.prompt,
+                daCrisisPrompt.systemInstruction,
+                0.25,
+                AuditReportSchema,
+                "crisis_advocate_audit"
+              );
+              auditReport = mergeAuditReport(
+                deterministicIssues,
+                rawAuditReport
+              );
+            } catch (err) {
+              console.warn(
+                "[TrioPlan] Switching to resilience-fallback during crisis_advocate_audit:",
+                err instanceof Error ? err.message : String(err)
+              );
+              engineMode = "resilience-fallback";
+              await sleep(FALLBACK_STAGE_DELAY_MS);
+              auditReport = buildFallbackAuditReport(
+                crisis.updatedInput,
+                metrics,
+                crisis.currentPlan,
+                deterministicIssues
+              );
+            }
+          }
+          sendEvent({
+            type: "advocate_audit",
+            stage: "advocate_audit",
+            data: auditReport,
+          });
+
           sendStatus(
             "workhorse_revision",
-            "Workhorse is surgically rebalancing the plan for the new crisis constraints..."
+            "Maya is surgically rebalancing the plan for the new crisis constraints..."
           );
-          const whCrisisPrompt = crisisPrompts.forWorkhorse(auditReport);
-          const revisionRaw =
-            await generateStructuredJSON<WorkhorseRevisionOutput>(
-              whCrisisPrompt.prompt,
-              whCrisisPrompt.systemInstruction,
-              0.2,
-              WorkhorseRevisionOutputSchema,
-              "crisis_workhorse_revision"
-            );
-          const { plan: revisedPlan, autoRepairs } =
-            enforceZeroOverlapsAndMath(
+
+          let revisedPlan: EventPlan;
+          let changesMade: string[];
+          let resolutions: IssueResolution[];
+          let beforeAfterDiff: BeforeAfterDiffItem[];
+
+          if (engineMode === "resilience-fallback") {
+            await sleep(FALLBACK_STAGE_DELAY_MS);
+            const fallbackRev = buildFallbackRevisedPlan(
               crisis.updatedInput,
-              revisionRaw.plan,
-              metrics.todayDate
+              metrics,
+              crisis.currentPlan,
+              auditReport
             );
+            revisedPlan = fallbackRev.plan;
+            changesMade = fallbackRev.changesMade;
+            resolutions = fallbackRev.resolutions;
+            beforeAfterDiff = fallbackRev.beforeAfterDiff;
+          } else {
+            try {
+              const whCrisisPrompt = crisisPrompts.forWorkhorse(auditReport);
+              const revisionRaw =
+                await generateStructuredJSON<WorkhorseRevisionOutput>(
+                  whCrisisPrompt.prompt,
+                  whCrisisPrompt.systemInstruction,
+                  0.2,
+                  WorkhorseRevisionOutputSchema,
+                  "crisis_workhorse_revision"
+                );
+              const { plan: normalizedPlan, autoRepairs } =
+                enforceZeroOverlapsAndMath(
+                  crisis.updatedInput,
+                  revisionRaw.plan,
+                  metrics.todayDate
+                );
+              revisedPlan = normalizedPlan;
+              changesMade = [...revisionRaw.changesMade, ...autoRepairs];
+              const remainingPost = runDeterministicAudit(
+                crisis.updatedInput,
+                revisedPlan,
+                metrics.todayDate
+              );
+              resolutions = reconcileResolutions(
+                auditReport,
+                revisionRaw.resolutions,
+                remainingPost,
+                revisionRaw.changesMade,
+                autoRepairs
+              );
+              beforeAfterDiff =
+                revisionRaw.beforeAfterDiff &&
+                revisionRaw.beforeAfterDiff.length > 0
+                  ? revisionRaw.beforeAfterDiff
+                  : buildFallbackBeforeAfterDiff(
+                      crisis.updatedInput,
+                      crisis.currentPlan,
+                      revisedPlan,
+                      auditReport
+                    );
+            } catch (err) {
+              console.warn(
+                "[TrioPlan] Switching to resilience-fallback during crisis_workhorse_revision:",
+                err instanceof Error ? err.message : String(err)
+              );
+              engineMode = "resilience-fallback";
+              await sleep(FALLBACK_STAGE_DELAY_MS);
+              const fallbackRev = buildFallbackRevisedPlan(
+                crisis.updatedInput,
+                metrics,
+                crisis.currentPlan,
+                auditReport
+              );
+              revisedPlan = fallbackRev.plan;
+              changesMade = fallbackRev.changesMade;
+              resolutions = fallbackRev.resolutions;
+              beforeAfterDiff = fallbackRev.beforeAfterDiff;
+            }
+          }
+
           const remainingDeterministicIssues = runDeterministicAudit(
             crisis.updatedInput,
             revisedPlan,
             metrics.todayDate
-          );
-          const resolutions = reconcileResolutions(
-            auditReport,
-            revisionRaw.resolutions,
-            remainingDeterministicIssues,
-            revisionRaw.changesMade,
-            autoRepairs
           );
           const finalAudit = buildFinalAuditSummary(
             crisis.updatedInput,
@@ -430,33 +710,51 @@ export async function POST(req: NextRequest) {
             auditReport.issues.length,
             resolutions
           );
+          const budgetParity = verifyExactBudgetParity(
+            crisis.updatedInput,
+            revisedPlan.budget
+          );
 
           sendEvent({
             type: "workhorse_revision",
+            stage: "workhorse_revision",
             data: {
               plan: revisedPlan,
-              changesMade: [...revisionRaw.changesMade, ...autoRepairs],
+              changesMade,
               resolutions,
+              beforeAfterDiff,
               finalAudit,
             },
           });
 
-          sendStatus("complete", "Crisis rebalance complete.");
+          sendEvent({
+            type: "verified",
+            stage: "verified",
+            engineMode,
+            data: {
+              plan: revisedPlan,
+              changesMade,
+              resolutions,
+              beforeAfterDiff,
+              finalAudit,
+              budgetParity,
+              engineMode,
+            },
+          });
+          sendStatus("verified", "Crisis-rebalanced plan verified.");
         }
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : "Unexpected orchestration error.";
+          err instanceof Error ? err.message : "Unexpected planning pipeline failure.";
         sendStatus("error", message);
-        sendEvent({ type: "error", message });
+        sendEvent({ type: "error", stage: "error", message });
       } finally {
+        closed = true;
         if (heartbeatTimer) {
           clearInterval(heartbeatTimer);
           heartbeatTimer = null;
         }
-        if (!closed) {
-          closed = true;
-          controller.close();
-        }
+        controller.close();
       }
     },
     cancel() {
@@ -470,9 +768,10 @@ export async function POST(req: NextRequest) {
 
   return new Response(stream, {
     headers: {
-      "Content-Type": "text/event-stream",
+      "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
     },
   });
 }

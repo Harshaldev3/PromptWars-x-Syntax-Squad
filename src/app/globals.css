@@ -228,3 +228,36 @@ body {
     transition: none !important;
   }
 }
+
+/* High-Contrast Black-on-White Print Rules */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    color-scheme: light !important;
+  }
+
+  .no-print,
+  header,
+  nav,
+  form,
+  [role="tablist"] {
+    display: none !important;
+  }
+
+  .tp-glass,
+  .tp-glass-nested {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #d1d5db !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .tp-glass *,
+  .tp-glass-nested * {
+    color: #000000 !important;
+    border-color: #d1d5db !important;
+  }
+}

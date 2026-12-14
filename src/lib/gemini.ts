@@ -4,10 +4,17 @@ import type { z } from "zod";
 const PRIMARY_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const FALLBACK_GEMINI_MODEL = "gemini-3.8-flash";
 const MAX_OUTPUT_TOKENS = 4096;
+const LLM_TIMEOUT_MS = 18_000;
 
-/**
- * Returns true when an error indicates rate-limiting (429) or model unavailability (503/404).
- */
+export class GeminiResilienceError extends Error {
+  public readonly shouldFallback: boolean;
+  constructor(message: string, shouldFallback: boolean = true) {
+    super(message);
+    this.name = "GeminiResilienceError";
+    this.shouldFallback = shouldFallback;
+  }
+}
+
 function isRateLimitOrUnavailableError(err: unknown): boolean {
   const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
@@ -19,23 +26,48 @@ function isRateLimitOrUnavailableError(err: unknown): boolean {
     message.includes("unavailable") ||
     message.includes("overloaded") ||
     message.includes("404") ||
-    message.includes("not found")
+    message.includes("not found") ||
+    message.includes("timeout") ||
+    message.includes("timed out")
   );
 }
 
-/**
- * Strips accidental markdown code fences around JSON output.
- */
 function stripMarkdownFences(raw: string): string {
   const trimmed = raw.trim();
   const fenceMatch = /^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(trimmed);
   return fenceMatch ? fenceMatch[1].trim() : trimmed;
 }
 
-/**
- * Translates low-level SDK/network failures into clear, user-readable errors.
- */
-function formatGeminiError(err: unknown): Error {
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(
+        new GeminiResilienceError(
+          `Gemini ${label} timed out after ${timeoutMs}ms`,
+          true
+        )
+      );
+    }, timeoutMs);
+
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function formatGeminiError(err: unknown): GeminiResilienceError {
+  if (err instanceof GeminiResilienceError) return err;
   const message = err instanceof Error ? err.message : String(err);
   const lower = message.toLowerCase();
 
@@ -47,8 +79,9 @@ function formatGeminiError(err: unknown): Error {
     lower.includes("permission_denied") ||
     lower.includes("unauthenticated")
   ) {
-    return new Error(
-      "Gemini authentication failed. Verify that GEMINI_API_KEY in .env.local is valid and active."
+    return new GeminiResilienceError(
+      "Gemini authentication failed. Switching to Demo Resilience Engine.",
+      true
     );
   }
 
@@ -58,8 +91,9 @@ function formatGeminiError(err: unknown): Error {
     lower.includes("resource_exhausted") ||
     lower.includes("rate limit")
   ) {
-    return new Error(
-      "Gemini API rate limit or quota exceeded (429). Please wait a moment and try again."
+    return new GeminiResilienceError(
+      "Gemini API rate limit or quota exceeded (429). Switching to Demo Resilience Engine.",
+      true
     );
   }
 
@@ -68,18 +102,19 @@ function formatGeminiError(err: unknown): Error {
     lower.includes("enotfound") ||
     lower.includes("econnrefused") ||
     lower.includes("etimedout") ||
-    lower.includes("network")
+    lower.includes("network") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out")
   ) {
-    return new Error(`Network error while contacting Gemini API: ${message}`);
+    return new GeminiResilienceError(
+      `Network/timeout error while contacting Gemini API: ${message}`,
+      true
+    );
   }
 
-  return err instanceof Error ? err : new Error(message);
+  return new GeminiResilienceError(message, true);
 }
 
-/**
- * Calls primary model (gemini-3.5-flash-lite) and falls back to gemini-3.8-flash
- * with ThinkingLevel.LOW only on 429/503/unavailable errors.
- */
 async function callModelWithFallback(
   ai: GoogleGenAI,
   contents: string,
@@ -90,19 +125,23 @@ async function callModelWithFallback(
   const startedAt = Date.now();
 
   try {
-    const response = await ai.models.generateContent({
-      model: PRIMARY_GEMINI_MODEL,
-      contents,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        temperature,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        thinkingConfig: {
-          thinkingLevel: ThinkingLevel.MINIMAL,
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: PRIMARY_GEMINI_MODEL,
+        contents,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          temperature,
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.MINIMAL,
+          },
         },
-      },
-    });
+      }),
+      LLM_TIMEOUT_MS,
+      stageLabel
+    );
     const elapsedMs = Date.now() - startedAt;
     console.log(
       `[TrioPlan] ${stageLabel} completed in ${elapsedMs}ms using ${PRIMARY_GEMINI_MODEL}`
@@ -115,19 +154,23 @@ async function callModelWithFallback(
 
     const fallbackStartedAt = Date.now();
     try {
-      const fallbackResponse = await ai.models.generateContent({
-        model: FALLBACK_GEMINI_MODEL,
-        contents,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          temperature,
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.LOW,
+      const fallbackResponse = await withTimeout(
+        ai.models.generateContent({
+          model: FALLBACK_GEMINI_MODEL,
+          contents,
+          config: {
+            systemInstruction,
+            responseMimeType: "application/json",
+            temperature,
+            maxOutputTokens: MAX_OUTPUT_TOKENS,
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.LOW,
+            },
           },
-        },
-      });
+        }),
+        LLM_TIMEOUT_MS,
+        `${stageLabel}-fallback`
+      );
       const elapsedMs = Date.now() - fallbackStartedAt;
       console.log(
         `[TrioPlan] ${stageLabel} completed in ${elapsedMs}ms using ${FALLBACK_GEMINI_MODEL}`
@@ -140,8 +183,8 @@ async function callModelWithFallback(
 }
 
 /**
- * Calls Gemini in JSON mode with latency-optimized model routing, validates the parsed
- * payload (with optional Zod schema), and automatically retries once on malformed JSON or shape errors.
+ * Calls Gemini in JSON mode with an 18s timeout per call, validates with Zod,
+ * and automatically retries ONCE with explicit JSON/schema repair on parse or shape error.
  */
 export async function generateStructuredJSON<T>(
   prompt: string,
@@ -151,9 +194,10 @@ export async function generateStructuredJSON<T>(
   stageLabel: string = "agent"
 ): Promise<T> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === "your_gemini_api_key_here") {
-    throw new Error(
-      "GEMINI_API_KEY is missing. Add a valid GEMINI_API_KEY to .env.local before running the planner."
+  if (!apiKey || apiKey === "your_gemini_api_key_here" || apiKey === "your_key_here") {
+    throw new GeminiResilienceError(
+      "GEMINI_API_KEY is missing. Switching to Demo Resilience Engine.",
+      true
     );
   }
 
@@ -214,9 +258,10 @@ export async function generateStructuredJSON<T>(
     }
   }
 
-  throw new Error(
+  throw new GeminiResilienceError(
     `Failed to obtain valid structured JSON from Gemini after 1 retry: ${
       lastError?.message ?? "Unknown error"
-    }`
+    }`,
+    true
   );
 }
