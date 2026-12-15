@@ -355,14 +355,23 @@ export function buildFallbackAuditReport(
     fixInstruction: "Trim non-essential decor allocation to reinforce catering portions and protected contingency reserve.",
   });
 
-  if (input.venueSetting === "Outdoor" || input.venueSetting === "Hybrid") {
+  if (input.venueSetting === "Outdoor") {
     operationalIssues.push({
       id: "da-weather-exposure",
       severity: "critical",
       area: "checklist",
       source: "devils-advocate",
-      issue: `${input.venueSetting} setting exposes guests and gear to sudden rain or wind without an explicit shelter fallback.`,
+      issue: "Outdoor setting exposes guests and gear to sudden rain or wind without an explicit shelter fallback.",
       fixInstruction: "Add rain canopy / indoor fallback trigger task and maintain >=10% contingency reserve.",
+    });
+  } else if (input.venueSetting === "Hybrid") {
+    operationalIssues.push({
+      id: "da-hybrid-sync",
+      severity: input.constraints.includes("av_heavy") ? "critical" : "advisory",
+      area: "checklist",
+      source: "devils-advocate",
+      issue: "Hybrid format risks livestream bandwidth drops, dual-zone audio-sync drift, and dead Wi-Fi spots without failover.",
+      fixInstruction: "Add pre-event hybrid livestream bandwidth check, dual-zone audio-sync test, and backup cellular hotspot task.",
     });
   }
 
@@ -461,6 +470,19 @@ export function buildFallbackRevisedPlan(
       dueDate: addDaysClamped(metrics.todayDate, input.date, 1),
       owner: "Event Director",
       priority: "high",
+    });
+  }
+  if (
+    input.venueSetting === "Hybrid" &&
+    !revisedChecklist.some((c) => /livestream|bandwidth|hotspot|audio-sync|hybrid/i.test(c.task))
+  ) {
+    revisedChecklist.push({
+      id: "chk-hybrid-sync-1",
+      task: "Run hybrid livestream bandwidth test, dual-zone audio-sync check, and verify backup cellular hotspot",
+      phase: "day-before",
+      dueDate: addDaysClamped(metrics.todayDate, input.date, 1),
+      owner: "AV Tech Lead",
+      priority: "critical",
     });
   }
   revisedChecklist.push({

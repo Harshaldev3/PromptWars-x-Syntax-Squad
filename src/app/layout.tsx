@@ -1,6 +1,15 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { AppShell } from "@/components/AppShell";
+import { EventKitProvider } from "@/context/EventKitContext";
 import "./globals.css";
+
+const fraunces = Fraunces({
+  variable: "--font-fraunces",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  style: ["normal", "italic"],
+});
 
 const plusJakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
@@ -15,23 +24,29 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TrioPlan — Living Neon Aurora Event Studio",
+  title: "TrioPlan — Editorial Event Kit Studio",
   description:
-    "Three lively AI teammates — Aarav, Maya, and Vikram — collaborate, debate, and verify your event plan in real time.",
+    "Three editorial AI teammates — Aarav (Event Director), Maya (Lead Producer), and Vikram (Risk Hawk) — strategize, draft, audit, and verify your event kit.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html
       lang="en"
-      className={`${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${fraunces.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body
-        className="min-h-full flex flex-col bg-[#070816] text-white text-[15px] leading-relaxed"
+        className="min-h-full bg-[#EFE8DC] text-[#1E241E] text-[15px] leading-relaxed"
         suppressHydrationWarning
       >
-        {children}
+        <EventKitProvider>
+          <AppShell>{children}</AppShell>
+        </EventKitProvider>
       </body>
     </html>
   );

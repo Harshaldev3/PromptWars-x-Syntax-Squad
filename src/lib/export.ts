@@ -414,12 +414,12 @@ export function exportPlanDossierPDF({
     .right { text-align: right; }
     .muted { color: #475569; }
 
-    /* Modern Event Header */
+    /* Editorial Event Header */
     .accent-stripe {
       height: 5px;
       width: 100%;
       border-radius: 99px;
-      background: linear-gradient(90deg, #06B6D4 0%, #8B5CF6 50%, #EC4899 100%);
+      background: linear-gradient(90deg, #264638 0%, #B4563F 50%, #AE8228 100%);
       margin-bottom: 12px;
     }
     .header-card {
@@ -435,7 +435,7 @@ export function exportPlanDossierPDF({
       font-weight: 700;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: #4F46E5;
+      color: #264638;
       margin-bottom: 4px;
     }
     .header-card h1 {
@@ -562,7 +562,7 @@ export function exportPlanDossierPDF({
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: #4F46E5;
+      color: #264638;
       margin-bottom: 5px;
       break-after: avoid;
     }

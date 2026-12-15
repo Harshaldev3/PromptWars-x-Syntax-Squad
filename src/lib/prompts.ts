@@ -256,7 +256,7 @@ AUDIT INSTRUCTIONS:
 2. Add 2 to 4 additional high-signal operational issues with source: "devils-advocate" tagged "critical" or "advisory", inspecting:
    - Per-head food sanity in ${input.currency} and meal-window traps (${crossesMealWindow(input.startTime, input.durationHours).join(" / ") || "refreshment breaks"})
    - Check-in bottlenecks and setup/teardown transition windows for ${metrics.eventScale} crowd flow (${input.guests} guests)
-   - Venue setting risks (${input.venueSetting}: weather/rain shelter & >=10% reserve for Outdoor, HVAC/capacity/acoustics for Indoor/Hybrid)
+   - Venue setting risks (${input.venueSetting}: weather/rain shelter & >=10% reserve for Outdoor ONLY; HVAC/capacity/acoustics for Indoor; livestream bandwidth, audio-sync & backup hotspot for Hybrid — NEVER flag Outdoor rain/weather risks for Hybrid or Indoor)
    - Active operational chips (${input.constraints.join(", ") || "standard"}): AV power/Wi-Fi failover, strict veg/dietary cross-contamination checks, first-time organizer clarity
 3. Score the draft from 0 to 100 (reflecting both deterministic and operational severity) and set passed = false whenever any critical issue exists or serious operational risks remain.
 

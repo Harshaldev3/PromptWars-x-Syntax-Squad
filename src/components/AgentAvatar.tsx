@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { Check } from "lucide-react";
 
 export type AgentRole = "mastermind" | "workhorse" | "advocate";
 export type AgentMood = "idle" | "working" | "alert" | "proud";
@@ -13,11 +13,14 @@ export const AGENT_PERSONAS: Record<
     initials: string;
     codename: string;
     role: string;
-    quote: string;
+    titleLine: string;
+    serial: string;
     portraitUrl: string;
+    quote: string;
     accentHex: string;
-    badgeClass: string;
-    gradientClass: string;
+    panelHex: string;
+    badgeStyle: string;
+    panelStyle: string;
   }
 > = {
   mastermind: {
@@ -25,76 +28,64 @@ export const AGENT_PERSONAS: Record<
     initials: "AA",
     codename: "Mastermind",
     role: "Event Director",
+    titleLine: "Aarav · Event Director",
+    serial: "AGT-01",
+    portraitUrl: "/avatars/aarav.jpg",
     quote:
-      "I size up the crowd and lock the budget rules before anyone spends a rupee.",
-    portraitUrl: "/avatars/aarav.svg",
-    accentHex: "#22D3EE",
-    badgeClass: "text-[#22D3EE] bg-cyan-400/12 border-cyan-400/35",
-    gradientClass: "from-cyan-500 to-violet-600",
+      "I size up the crowd and lock timeline & budget guardrails before a rupee is spent.",
+    accentHex: "#264638",
+    panelHex: "#D8E3DA",
+    badgeStyle: "bg-[#D8E3DA] text-[#264638] border-[#264638]/30",
+    panelStyle: "bg-[#D8E3DA]/65 border-[#264638]/25",
   },
   workhorse: {
     name: "Maya",
     initials: "MA",
     codename: "Workhorse",
     role: "Lead Producer",
+    titleLine: "Maya · Lead Producer",
+    serial: "AGT-02",
+    portraitUrl: "/avatars/maya.jpg",
     quote:
-      "I map the whole run-of-show, vendor math, and tasks—and patch every flaw fast.",
-    portraitUrl: "/avatars/maya.svg",
-    accentHex: "#34D399",
-    badgeClass: "text-[#34D399] bg-emerald-400/12 border-emerald-400/35",
-    gradientClass: "from-emerald-400 to-cyan-500",
+      "I draft the complete run-of-show, itemized ledger, and tasks—and patch every flaw.",
+    accentHex: "#B4563F",
+    panelHex: "#EEDAD3",
+    badgeStyle: "bg-[#EEDAD3] text-[#B4563F] border-[#B4563F]/30",
+    panelStyle: "bg-[#EEDAD3]/65 border-[#B4563F]/25",
   },
   advocate: {
     name: "Vikram",
     initials: "VK",
     codename: "Devil's Advocate",
     role: "Risk Hawk",
+    titleLine: "Vikram · Risk Hawk",
+    serial: "AGT-03",
+    portraitUrl: "/avatars/vikram.jpg",
     quote:
-      "I assume catering is underpriced and slots will collide—so I break the draft first.",
-    portraitUrl: "/avatars/vikram.svg",
-    accentHex: "#FB7185",
-    badgeClass: "text-[#FB7185] bg-rose-500/15 border-rose-400/40",
-    gradientClass: "from-rose-500 to-pink-600",
+      "I inspect every slot, portion, and reserve margin—nothing ships past my red pen.",
+    accentHex: "#AE8228",
+    panelHex: "#EFE2C4",
+    badgeStyle: "bg-[#EFE2C4] text-[#AE8228] border-[#AE8228]/35",
+    panelStyle: "bg-[#EFE2C4]/65 border-[#AE8228]/30",
   },
 };
 
 interface AgentAvatarProps {
   agent: AgentRole;
   mood?: AgentMood;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   className?: string;
 }
 
-const SIZE_MAP: Record<NonNullable<AgentAvatarProps["size"]>, string> = {
-  sm: "w-10 h-10 text-xs",
-  md: "w-14 h-14 text-sm",
-  lg: "w-[72px] h-[72px] text-base",
+const SIZE_MAP: Record<
+  NonNullable<AgentAvatarProps["size"]>,
+  { box: string; text: string }
+> = {
+  sm: { box: "w-10 h-10", text: "text-xs" },
+  md: { box: "w-14 h-14", text: "text-sm" },
+  lg: { box: "w-[72px] h-[72px]", text: "text-base" },
+  xl: { box: "w-20 h-20", text: "text-lg" },
 };
-
-function getRingStyle(agent: AgentRole, mood: AgentMood): string {
-  if (mood === "alert") {
-    return "tp-tension-shake ring-2 ring-[#FF2E63] shadow-[0_0_20px_rgba(255,46,99,0.55)]";
-  }
-  if (mood === "working") {
-    if (agent === "mastermind") {
-      return "ring-2 ring-[#22D3EE] shadow-[0_0_20px_rgba(34,211,238,0.55)]";
-    }
-    if (agent === "workhorse") {
-      return "ring-2 ring-[#34D399] shadow-[0_0_20px_rgba(52,211,153,0.55)]";
-    }
-    return "ring-2 ring-[#FB7185] shadow-[0_0_20px_rgba(251,113,133,0.55)]";
-  }
-  if (mood === "proud") {
-    if (agent === "mastermind") {
-      return "ring-2 ring-[#22D3EE]/70 shadow-[0_0_12px_rgba(34,211,238,0.25)]";
-    }
-    if (agent === "workhorse") {
-      return "ring-2 ring-[#34D399]/80 shadow-[0_0_14px_rgba(52,211,153,0.35)]";
-    }
-    return "ring-2 ring-[#FB7185]/70 shadow-[0_0_12px_rgba(251,113,133,0.25)]";
-  }
-  return "ring-1 ring-white/25";
-}
 
 export function AgentAvatar({
   agent,
@@ -104,74 +95,74 @@ export function AgentAvatar({
 }: AgentAvatarProps) {
   const persona = AGENT_PERSONAS[agent];
   const [imgFailed, setImgFailed] = useState(false);
-  const sizeClass = SIZE_MAP[size];
-  const ringClass = getRingStyle(agent, mood);
+  const { box, text } = SIZE_MAP[size];
 
-  const spinRingColor =
-    agent === "mastermind"
-      ? "from-[#00E5FF] via-violet-500 to-transparent"
-      : agent === "workhorse"
-      ? "from-[#00FFA3] via-cyan-400 to-transparent"
-      : "from-[#FF2E63] via-pink-500 to-transparent";
+  const isWorking = mood === "working";
+  const isAlert = mood === "alert";
+  const isProud = mood === "proud";
+  const ringHex = isAlert ? "#9E332B" : persona.accentHex;
 
   return (
     <div
-      className={`relative inline-flex shrink-0 items-center justify-center rounded-full ${sizeClass} ${className}`}
-      title={`${persona.name} · ${persona.role} (${persona.codename})`}
+      className={`relative inline-flex shrink-0 items-center justify-center rounded-full ${box} ${className}`}
+      title={`${persona.titleLine} (${persona.codename})`}
     >
-      {/* Spinning Glowing Neon Halo while Actively Working */}
-      {mood === "working" && (
+      {/* Outer dashed vintage stamp ring when actively speaking/working */}
+      {isWorking && (
         <span
           aria-hidden="true"
-          className={`absolute -inset-1 rounded-full bg-gradient-to-tr ${spinRingColor} animate-spin opacity-85 blur-[1px]`}
+          style={{ borderColor: ringHex }}
+          className="ed-stamp-spin absolute -inset-1.5 rounded-full border-[1.5px] border-dashed opacity-90"
         />
       )}
 
+      {/* Editorial Circular Portrait Frame with 2px Role-Colored Ring */}
       <div
-        className={`relative w-full h-full rounded-full overflow-hidden bg-[#101326] ${ringClass}`}
+        style={{
+          borderColor: ringHex,
+          backgroundColor: persona.panelHex,
+        }}
+        className="relative w-full h-full rounded-full border-2 overflow-hidden shadow-[0_2px_8px_-2px_rgba(30,36,30,0.14)]"
       >
         {!imgFailed ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={persona.portraitUrl}
-            alt={`${persona.name} — ${persona.role}`}
-            width={72}
-            height={72}
+            alt={persona.titleLine}
+            width={160}
+            height={160}
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover object-top contrast-[1.03] saturate-[0.9] sepia-[0.06]"
           />
         ) : (
           <div
-            className={`w-full h-full flex items-center justify-center font-bold text-white bg-gradient-to-br ${persona.gradientClass}`}
+            style={{
+              backgroundColor: persona.panelHex,
+              color: persona.accentHex,
+            }}
+            className={`w-full h-full flex items-center justify-center font-serif-display font-bold ${text}`}
           >
             {persona.initials}
           </div>
         )}
       </div>
 
-      {/* Cheerful Check Badge when Done */}
-      {mood === "proud" && (
+      {/* Sage Verified Stamp Seal when Done */}
+      {isProud && (
         <span
           aria-hidden="true"
-          className="tp-check-bounce absolute -bottom-0.5 -right-0.5 rounded-full bg-[#070816] text-[#34D399]"
+          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#3A5F4D] border-2 border-[#F7F2E8] text-[#F7F2E8] flex items-center justify-center"
         >
-          <CheckCircle2 className="w-4 h-4 fill-[#070816]" />
+          <Check className="w-3 h-3 stroke-[2.5]" />
         </span>
       )}
 
-      {/* Active / Alert Pulse Dot */}
-      {(mood === "working" || mood === "alert") && (
+      {/* Active / Alert Status Dot */}
+      {(isWorking || isAlert) && (
         <span
           aria-hidden="true"
-          className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#070816] animate-pulse ${
-            mood === "alert"
-              ? "bg-[#FF2E63]"
-              : agent === "mastermind"
-              ? "bg-[#22D3EE]"
-              : agent === "workhorse"
-              ? "bg-[#34D399]"
-              : "bg-[#FB7185]"
-          }`}
+          style={{ backgroundColor: ringHex }}
+          className="ed-pulse-dot absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#F7F2E8]"
         />
       )}
     </div>
