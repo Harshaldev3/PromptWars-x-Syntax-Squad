@@ -48,11 +48,11 @@ Instead of dumping every table onto one cluttered dashboard, TrioPlan is structu
 
 | Editorial Overview (`/`) | Admission Ticket Brief (`/brief`) |
 | :---: | :---: |
-| ![TrioPlan Overview](./docs/screenshots/01-overview.png) | ![Event Brief & Admission Stub](./docs/screenshots/02-brief-ticket.png) |
+| ![TrioPlan Overview](./screenshots/01-overview.png) | ![Event Brief & Admission Stub](./screenshots/02-brief-ticket.png) |
 
 | Live War Room Debate & Diff Ledger (`/war-room`) | Final Event Kit & Audit Report (`/report`) |
 | :---: | :---: |
-| ![War Room Debate](./docs/screenshots/03-war-room.png) | ![Final Event Kit & Audit](./docs/screenshots/04-report-kit.png) |
+| ![War Room Debate](./screenshots/03-war-room.png) | ![Final Event Kit & Audit](./screenshots/04-report-kit.png) |
 
 ---
 
